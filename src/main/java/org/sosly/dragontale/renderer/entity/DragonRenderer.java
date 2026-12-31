@@ -45,7 +45,7 @@ public final class DragonRenderer extends EntityRenderer<BaseDragon> {
             model.prepare(animation, tick);
             model.renderToBuffer(pose, vertices, light, overlay);
         } else {
-            pose.mulPose(Axis.YP.rotationDegrees(-animation.yaw(0, tick)));
+            pose.mulPose(Axis.YP.rotationDegrees(-animation.bodyYaw(tick)));
             pose.translate(0, frame.height() / 16, -0.5F);
             pose.mulPose(Axis.ZP.rotation(animation.bank(tick)));
             pose.mulPose(Axis.XP.rotation(frame.pitch()));

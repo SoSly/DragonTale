@@ -25,7 +25,7 @@ public enum DragonHitbox {
     }
 
     Vec3 offset(DragonAnimation animation) {
-        float yaw = animation.yaw(0, 1) * Mth.DEG_TO_RAD;
+        float yaw = animation.bodyYaw(1) * Mth.DEG_TO_RAD;
         DragonFrame frame = animation.frame(1);
         if (frame != null) {
             return offset(frame, yaw, animation.bank(1));
@@ -45,7 +45,7 @@ public enum DragonHitbox {
         };
     }
 
-    Vec3 offset(DragonFrame frame, float yaw, float bank) {
+    private Vec3 offset(DragonFrame frame, float yaw, float bank) {
         double pivot = frame.height() / 16;
         Vec3 offset = posedOffset(frame).subtract(0, pivot, 0).zRot(-bank).add(0, pivot, 0);
         return offset.yRot(-yaw).subtract(0, dimensions.height() / 2, 0);

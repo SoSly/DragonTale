@@ -48,6 +48,9 @@ public abstract class BaseDragon extends Mob {
     private static final EntityDataAccessor<Float> JAW = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> HOLDING_POSE = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Float> BANK = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> IN_FLIGHT = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Float> FLIGHT_ANGLE = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> LEVEL_WINGS = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.BOOLEAN);
     private final FlightControl flight = new FlightControl(this);
     private Fly fly;
     private boolean frozen;
@@ -142,27 +145,22 @@ public abstract class BaseDragon extends Mob {
         entityData.set(STANCE, stance == null ? -1 : stance.ordinal());
         entityData.set(STANCE_START, level().getGameTime());
         entityData.set(BANK, 0F);
+        entityData.set(IN_FLIGHT, false);
     }
 
     public final void setFlightPose(DragonStance stance, float bank) {
         float roll = Mth.approach(entityData.get(BANK), bank, 0.08F);
-        if (stance != DragonStance.STAND && !fitsFlightPose(stance, roll)) {
-            // Level the wings and trail the tail when banking or backwinging would put a part through rock.
-            stance = DragonStance.GLIDE;
-            roll = 0;
-        }
         if (DragonStance.byId(entityData.get(STANCE)) != stance) {
             setStance(stance);
         }
         entityData.set(BANK, roll);
+        entityData.set(IN_FLIGHT, stance != DragonStance.STAND);
     }
 
-    private boolean fitsFlightPose(DragonStance stance, float roll) {
-        long elapsed = level().getGameTime() - entityData.get(STANCE_START);
-        var frame = stance.sample(DragonStance.byId(entityData.get(STANCE)) == stance ? Math.max(1, elapsed) : 1);
+    private boolean fitsFlightPose() {
         for (DragonHitbox part : DragonHitbox.values()) {
-            Vec3 center = position().add(part.offset(frame, getYRot() * Mth.DEG_TO_RAD, roll));
-            AABB bounds = part.dimensions().makeBoundingBox(center);
+            Vec3 bottom = position().add(part.offset(animation));
+            AABB bounds = part.dimensions().makeBoundingBox(bottom);
             if (bounds.intersect(getBoundingBox()).equals(bounds)) {
                 continue;
             }
@@ -382,6 +380,7 @@ public abstract class BaseDragon extends Mob {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(STANCE, -1).define(STANCE_START, 0L).define(BANK, 0F);
+        builder.define(IN_FLIGHT, false).define(FLIGHT_ANGLE, 0F).define(LEVEL_WINGS, false);
         builder.define(PERCH, 0F).define(HEAD, 0F).define(JAW, 0F).define(HOLDING_POSE, false);
     }
 
@@ -424,9 +423,29 @@ public abstract class BaseDragon extends Mob {
 
         animation.tick(getYRot(), getY(), getDeltaMovement(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
         animation.tickBank(entityData.get(BANK));
-        animation.tickStance(DragonStance.byId(entityData.get(STANCE)), level().getGameTime() - entityData.get(STANCE_START));
+        DragonStance stance = DragonStance.byId(entityData.get(STANCE));
+        long elapsed = level().getGameTime() - entityData.get(STANCE_START);
+        if (entityData.get(IN_FLIGHT)) {
+            tickFlightAnimation(stance, elapsed);
+        } else {
+            animation.tickStance(stance, elapsed);
+        }
         if (isNoAi()) {
             animation.holdWings();
+        }
+    }
+
+    private void tickFlightAnimation(DragonStance stance, long elapsed) {
+        if (!level().isClientSide) {
+            Vec3 motion = getDeltaMovement();
+            entityData.set(FLIGHT_ANGLE, (float) Math.atan2(motion.y, motion.horizontalDistance()));
+        }
+        animation.tickFlight(stance, elapsed, level().getGameTime() + getId(), entityData.get(FLIGHT_ANGLE));
+        if (!level().isClientSide) {
+            entityData.set(LEVEL_WINGS, !fitsFlightPose());
+        }
+        if (entityData.get(LEVEL_WINGS)) {
+            animation.levelWings(elapsed);
         }
     }
 }

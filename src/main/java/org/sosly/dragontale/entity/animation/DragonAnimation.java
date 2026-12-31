@@ -3,11 +3,15 @@ package org.sosly.dragontale.entity.animation;
 import java.util.Arrays;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import org.sosly.dragontale.entity.animation.pose.FlightAnimation;
 
 public final class DragonAnimation {
     private static final int HISTORY = 32;
     private final float[] rotation = new float[HISTORY];
     private final double[] elevation = new double[HISTORY];
+    private final float[] slopes = new float[HISTORY];
+    private FlightAnimation flight;
+    private DragonFrame previousFrame;
     private int cursor = -1;
     private float previousBank;
     private float bank;
@@ -46,14 +50,45 @@ public final class DragonAnimation {
     }
 
     public void tickStance(DragonStance stance, long elapsed) {
+        flight = null;
+        previousFrame = null;
         this.stance = stance;
         stanceTicks = Math.max(1, elapsed);
         frame = stance == null ? null : stance.sample(stanceTicks);
     }
 
+    public void tickFlight(DragonStance stance, long elapsed, long time, float angle) {
+        if (flight == null) {
+            flight = new FlightAnimation();
+            Arrays.fill(slopes, 0);
+        }
+        slopes[cursor] = Mth.approach(slope(1), angle, 0.14F);
+        previousFrame = frame;
+        frame = flight.sample(this, previousFrame, stance, elapsed, time);
+    }
+
+    public float slope(int age) {
+        return slopes[index(age)];
+    }
+
+    public float bodyYaw(float partialTick) {
+        if (flight == null) {
+            return yaw(0, partialTick);
+        }
+        return Mth.rotLerp(0.5F, yaw(2, partialTick), yaw(4, partialTick));
+    }
+
+    public void levelWings(long elapsed) {
+        bank = 0;
+        frame = DragonStance.GLIDE.sample(Math.max(1, elapsed));
+    }
+
     public DragonFrame frame(float partialTick) {
         if (frame == null || partialTick == 1) {
             return frame;
+        }
+        if (flight != null) {
+            return previousFrame == null ? frame : previousFrame.lerp(frame, partialTick);
         }
         return stance.sample(stanceTicks - 1 + partialTick);
     }
@@ -80,6 +115,7 @@ public final class DragonAnimation {
     }
 
     public void freeze() {
+        previousFrame = frame;
         previousBank = bank;
         previousFlap = flap;
     }

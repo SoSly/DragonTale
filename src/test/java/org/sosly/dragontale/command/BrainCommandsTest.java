@@ -59,6 +59,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.DragonHitbox;
 import org.sosly.dragontale.entity.DragonPose;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
 import org.sosly.dragontale.entity.ai.behavior.TestAnimations;
@@ -290,6 +291,29 @@ class BrainCommandsTest {
         assertFalse(dragon.isHoldingPose());
         dragon.commandPose(DragonStance.HOVER);
         assertNull(dragon.flight().goal());
+    }
+
+    @Test
+    void commandedDescentMovesTheHeadAndTailWithTheRenderedDive() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        dragon.noPhysics = true;
+        dragon.setPos(0, 180, 0);
+        dragon.setYRot(0);
+        production.execute("dragontale do @s fly_through 0.0 60 -40.0", operator);
+        for (int i = 0; i < 30; i++) {
+            dragon.flight().tick();
+            dragon.tick();
+        }
+        assertTrue(dragon.getY() < 180);
+        var dive = dragon.animation().frame(1);
+        assertTrue(dive.pitch() < -1);
+        assertTrue(dive.wing().sweep() < DragonStance.GLIDE.sample(1).wing().sweep());
+        assertTrue(dragon.getParts()[DragonHitbox.HEAD.ordinal()].getY() < dragon.getY());
+        assertTrue(dragon.getParts()[DragonHitbox.TAIL_TIP.ordinal()].getY() > dragon.getY());
+        dragon.commandPose(DragonStance.FLY);
+        dragon.tick();
+        assertEquals(DragonStance.FLY.sample(1), dragon.animation().frame(1));
     }
 
     @Test

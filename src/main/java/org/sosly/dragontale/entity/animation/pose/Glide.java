@@ -11,8 +11,11 @@ public final class Glide extends PoseAnimation {
 
     @Override
     public DragonFrame sample(float ticks) {
-        var wing = new Wing(0.05F, -0.12F, -0.08F, 0.08F + 0.065F * Mth.sin(ticks * 0.12F), 1);
         var tail = Spine.tail(i -> 0.035F * Mth.sin(ticks * 0.09F - i * 0.3F), i -> trail(ticks, i));
-        return new DragonFrame(40, PITCH, 0, false, wing, TUCKED_FRONT, TUCKED_HIND, NECK, tail);
+        return new DragonFrame(40, PITCH, 0, false, wing(ticks), TUCKED_FRONT, TUCKED_HIND, NECK, tail);
+    }
+
+    static Wing wing(float ticks) {
+        return new Wing(0.05F, -0.12F, -0.08F, 0.08F + 0.065F * Mth.sin(ticks * 0.12F), 1);
     }
 }
