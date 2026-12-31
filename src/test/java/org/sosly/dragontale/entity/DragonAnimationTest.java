@@ -4,8 +4,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
+import org.sosly.dragontale.entity.animation.DragonAnimation;
+import org.sosly.dragontale.entity.animation.DragonStance;
 
 class DragonAnimationTest {
+    @Test
+    void partialTicksSampleTheActivePoseWithoutChangingTheTickFrame() {
+        var first = new DragonAnimation();
+        var second = new DragonAnimation();
+        for (DragonStance stance : DragonStance.values()) {
+            first.tickStance(stance, 105);
+            second.tickStance(stance, 32);
+            assertEquals(stance.sample(104.25F), first.frame(0.25F));
+            assertEquals(stance.sample(32), second.frame(1));
+            assertEquals(stance.sample(105), first.frame(1));
+        }
+    }
+
     @Test
     void samplesFlightHistoryAcrossYawWrapAndBufferRollover() {
         DragonAnimation animation = new DragonAnimation();

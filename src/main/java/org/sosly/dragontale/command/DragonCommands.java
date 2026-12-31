@@ -11,7 +11,7 @@ import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.BaseDragon;
-import org.sosly.dragontale.entity.DragonStance;
+import org.sosly.dragontale.entity.animation.DragonStance;
 
 public final class DragonCommands {
     private static final SimpleCommandExceptionType NOT_DRAGON = new SimpleCommandExceptionType(

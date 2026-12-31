@@ -5,7 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.EnumSet;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.core.Direction;
-import org.sosly.dragontale.entity.DragonFrame;
+import org.sosly.dragontale.entity.animation.DragonFrame;
 
 public final class DragonRig {
     // The 30x6 strip at (0, 208) wraps around the front and sides of the head.
@@ -45,11 +45,8 @@ public final class DragonRig {
             eyelids.compile(pose.last(), vertices, light, overlay, -1);
             pose.popPose();
         }
-        var wing = frame.wing();
-        var front = frame.leg(true);
-        var hind = frame.leg(false);
-        left.apply(wing, front, hind);
-        right.apply(wing, front, hind);
+        left.apply(frame.wing(), frame.frontLeg(), frame.hindLeg());
+        right.apply(frame.wing(), frame.frontLeg(), frame.hindLeg());
         left.render(pose, vertices, light, overlay);
         right.render(pose, vertices, light, overlay);
     }

@@ -2,7 +2,7 @@ package org.sosly.dragontale.renderer.model;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.entity.EnderDragonRenderer;
-import org.sosly.dragontale.entity.DragonAnimation;
+import org.sosly.dragontale.entity.animation.DragonAnimation;
 
 public final class DragonModel extends EnderDragonRenderer.DragonModel {
     private final ModelPart head;

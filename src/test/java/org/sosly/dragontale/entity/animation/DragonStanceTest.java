@@ -1,4 +1,4 @@
-package org.sosly.dragontale.entity;
+package org.sosly.dragontale.entity.animation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -10,13 +10,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-class DragonFrameTest {
+class DragonStanceTest {
     @ParameterizedTest
     @EnumSource(value = DragonStance.class, names = {"STAND", "SIT", "SLEEP", "PERCH"})
     void allFourFeetStayPlantedThroughBreathsAndWingbeats(DragonStance stance) {
-        var start = new DragonFrame(stance, 0);
+        var start = stance.sample(0);
         for (float tick = 0; tick < 125; tick += 0.5F) {
-            var sample = new DragonFrame(stance, tick);
+            var sample = stance.sample(tick);
             for (boolean front : new boolean[] {true, false}) {
                 Vector3f sole = sole(sample, front);
                 assertEquals(0, sole.y, 0.001);
@@ -26,7 +26,7 @@ class DragonFrameTest {
     }
 
     private static Vector3f sole(DragonFrame frame, boolean front) {
-        var leg = frame.leg(front);
+        var leg = front ? frame.frontLeg() : frame.hindLeg();
         float upper = leg.upper() - frame.pitch();
         float lower = upper + leg.knee();
         float foot = lower + leg.ankle();
@@ -40,12 +40,8 @@ class DragonFrameTest {
 
     @Test
     void sleepingHeadRestsAtGroundLevelThroughoutDeepBreaths() {
-        var stand = new DragonFrame(DragonStance.STAND, 0);
-        assertFalse(stand.eyesClosed());
-        assertTrue(new DragonFrame(DragonStance.STAND, 105).eyesClosed());
-        assertFalse(new DragonFrame(DragonStance.STAND, 110).eyesClosed());
         for (int i = 0; i < 130; i++) {
-            var sleep = new DragonFrame(DragonStance.SLEEP, i);
+            var sleep = DragonStance.SLEEP.sample(i);
             var head = sleep.head();
             assertTrue(sleep.eyesClosed());
             assertTrue(Math.abs(head.x()) > 24);
@@ -57,16 +53,22 @@ class DragonFrameTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(value = DragonStance.class, names = {"STAND", "SIT"})
+    void alertDragonBlinksThenReopensHerEyes(DragonStance stance) {
+        assertFalse(stance.sample(0).eyesClosed());
+        assertTrue(stance.sample(105).eyesClosed());
+        assertFalse(stance.sample(110).eyesClosed());
+    }
+
     @Test
     void seatedDragonKeepsForelegsStraightAndFlicksOnlyTheTailTip() {
-        var sit = new DragonFrame(DragonStance.SIT, 0);
-        var flick = new DragonFrame(DragonStance.SIT, 118);
-        assertEquals(0, sit.leg(true).knee());
-        assertEquals(sit.pitch(), sit.leg(true).upper());
+        var sit = DragonStance.SIT.sample(0);
+        var flick = DragonStance.SIT.sample(118);
+        assertEquals(0, sit.frontLeg().knee());
+        assertEquals(sit.pitch(), sit.frontLeg().upper());
         assertTrue(sit.worldOffset(0, 28, 56).y < 0.15);
-        assertEquals(new DragonFrame(DragonStance.STAND, 0).wing(), sit.wing());
-        assertFalse(sit.eyesClosed());
-        assertTrue(new DragonFrame(DragonStance.SIT, 105).eyesClosed());
+        assertEquals(DragonStance.STAND.sample(0).wing(), sit.wing());
         assertNotEquals(sit.chestRise(), flick.chestRise());
         assertEquals(sit.tail(8), flick.tail(8));
         assertNotEquals(sit.tail(11).x(), flick.tail(11).x());
@@ -74,14 +76,14 @@ class DragonFrameTest {
 
     @Test
     void glideAdjustsTipsWithoutFlappingAndBackwingSweepsForward() {
-        var glide = new DragonFrame(DragonStance.GLIDE, 0);
-        var adjust = new DragonFrame(DragonStance.GLIDE, 12);
+        var glide = DragonStance.GLIDE.sample(0);
+        var adjust = DragonStance.GLIDE.sample(12);
         assertEquals(glide.wing().roll(), adjust.wing().roll());
         assertNotEquals(glide.wing().tip(), adjust.wing().tip());
-        var brake = new DragonFrame(DragonStance.BACKWING, 8);
-        assertTrue(brake.wing().sweep() > new DragonFrame(DragonStance.BACKWING, 0).wing().sweep());
+        var brake = DragonStance.BACKWING.sample(8);
+        assertTrue(brake.wing().sweep() > DragonStance.BACKWING.sample(0).wing().sweep());
         assertEquals(brake.pitch(), brake.head().pitch());
-        assertTrue(brake.pitch() > new DragonFrame(DragonStance.HOVER, 0).pitch());
+        assertTrue(brake.pitch() > DragonStance.HOVER.sample(0).pitch());
     }
 
     @ParameterizedTest
@@ -90,7 +92,7 @@ class DragonFrameTest {
         float high = 0;
         float low = 0;
         for (int tick = 0; tick < 16; tick++) {
-            var sample = new DragonFrame(stance, tick);
+            var sample = stance.sample(tick);
             high = Math.min(high, sample.wing().roll());
             low = Math.max(low, sample.wing().roll());
         }

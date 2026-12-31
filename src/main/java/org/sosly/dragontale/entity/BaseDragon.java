@@ -29,6 +29,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
+import org.sosly.dragontale.entity.animation.DragonAnimation;
+import org.sosly.dragontale.entity.animation.DragonStance;
 
 public abstract class BaseDragon extends Mob {
     private static final ResourceLocation CHERRY_BLOSSOM = ResourceLocation.fromNamespaceAndPath(
@@ -117,7 +119,7 @@ public abstract class BaseDragon extends Mob {
         return Optional.ofNullable(commandedPose);
     }
 
-    final void setStance(DragonStance stance) {
+    public final void setStance(DragonStance stance) {
         entityData.set(STANCE, stance == null ? -1 : stance.ordinal());
         entityData.set(STANCE_START, level().getGameTime());
     }

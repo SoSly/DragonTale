@@ -59,10 +59,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonPose;
-import org.sosly.dragontale.entity.DragonStance;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
 import org.sosly.dragontale.entity.ai.behavior.TestAnimations;
 import org.sosly.dragontale.entity.ai.sensing.DragonSensor;
+import org.sosly.dragontale.entity.animation.DragonStance;
 
 class BrainCommandsTest {
     private final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
@@ -276,7 +276,7 @@ class BrainCommandsTest {
                 dragon.tick();
                 dragon.tick();
                 assertEquals(stance, dragon.commandedPose().orElseThrow());
-                assertEquals(stance, dragon.animation().frame(0.5F).stance());
+                assertEquals(stance.sample(0.5F), dragon.animation().frame(0.5F));
                 assertEquals(pass == 1, dragon.isFrozen());
                 assertFalse(dragon.isHoldingPose());
             }

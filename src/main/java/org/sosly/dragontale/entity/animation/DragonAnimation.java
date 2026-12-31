@@ -1,4 +1,4 @@
-package org.sosly.dragontale.entity;
+package org.sosly.dragontale.entity.animation;
 
 import java.util.Arrays;
 import net.minecraft.util.Mth;
@@ -14,10 +14,11 @@ public final class DragonAnimation {
     private float perch;
     private float headPitch;
     private float jawOpening;
+    private DragonStance stance;
     private DragonFrame frame;
     private long stanceTicks;
 
-    void tick(float yaw, double height, Vec3 velocity, float perch, float headPitch, float jawOpening) {
+    public void tick(float yaw, double height, Vec3 velocity, float perch, float headPitch, float jawOpening) {
         if (cursor < 0) {
             Arrays.fill(rotation, yaw);
             Arrays.fill(elevation, height);
@@ -33,19 +34,20 @@ public final class DragonAnimation {
         flap += Mth.lerp(perch, rate, 0.1F);
     }
 
-    void tickStance(DragonStance stance, long elapsed) {
+    public void tickStance(DragonStance stance, long elapsed) {
+        this.stance = stance;
         stanceTicks = Math.max(1, elapsed);
-        frame = stance == null ? null : new DragonFrame(stance, stanceTicks);
+        frame = stance == null ? null : stance.sample(stanceTicks);
     }
 
     public DragonFrame frame(float partialTick) {
         if (frame == null || partialTick == 1) {
             return frame;
         }
-        return new DragonFrame(frame.stance(), stanceTicks - 1 + partialTick);
+        return stance.sample(stanceTicks - 1 + partialTick);
     }
 
-    void holdPose(float yaw, double height, float perch, float headPitch, float jawOpening) {
+    public void holdPose(float yaw, double height, float perch, float headPitch, float jawOpening) {
         if (cursor < 0) {
             tick(yaw, height, Vec3.ZERO, perch, headPitch, jawOpening);
         }
@@ -61,12 +63,12 @@ public final class DragonAnimation {
         }
     }
 
-    void holdWings() {
+    public void holdWings() {
         flap = 0.5F;
         previousFlap = flap;
     }
 
-    void freeze() {
+    public void freeze() {
         previousFlap = flap;
     }
 
@@ -107,7 +109,7 @@ public final class DragonAnimation {
         return Mth.lerp(perch, flight, segment);
     }
 
-    double headHeight() {
+    public double headHeight() {
         return Mth.lerp(perch, height(5, 1) - height(0, 1), -1);
     }
 }

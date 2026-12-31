@@ -3,6 +3,8 @@ package org.sosly.dragontale.entity;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.phys.Vec3;
+import org.sosly.dragontale.entity.animation.DragonAnimation;
+import org.sosly.dragontale.entity.animation.DragonFrame;
 
 public enum DragonHitbox {
     HEAD(1, 1), NECK(3, 3), BODY(5, 3), LEFT_WING(4, 2), RIGHT_WING(4, 2),

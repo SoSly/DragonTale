@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
+import org.sosly.dragontale.entity.animation.DragonAnimation;
 
 class DragonHitboxTest {
     @Test

@@ -10,7 +10,7 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import org.sosly.dragontale.entity.BaseDragon;
-import org.sosly.dragontale.entity.DragonAnimation;
+import org.sosly.dragontale.entity.animation.DragonAnimation;
 import org.sosly.dragontale.renderer.model.DragonModel;
 import org.sosly.dragontale.renderer.model.DragonRig;
 
