@@ -2,10 +2,15 @@ package org.sosly.dragontale.renderer.model;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.EnumSet;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.core.Direction;
 import org.sosly.dragontale.entity.DragonFrame;
 
 public final class DragonRig {
+    // The 30x6 strip at (0, 208) wraps around the front and sides of the head.
+    private final ModelPart.Cube eyelids = new ModelPart.Cube(0, 201, -8, -6, -10, 16, 6, 7,
+        0.04F, 0, 0.05F, false, 256, 256, EnumSet.of(Direction.WEST, Direction.NORTH, Direction.EAST));
     private final ModelPart body;
     private final ModelPart head;
     private final ModelPart spine;
@@ -34,6 +39,12 @@ public final class DragonRig {
         }
         place(head, frame.head());
         head.render(pose, vertices, light, overlay);
+        if (frame.eyesClosed()) {
+            pose.pushPose();
+            head.translateAndRotate(pose);
+            eyelids.compile(pose.last(), vertices, light, overlay, -1);
+            pose.popPose();
+        }
         var wing = frame.wing();
         var front = frame.leg(true);
         var hind = frame.leg(false);
@@ -41,13 +52,6 @@ public final class DragonRig {
         right.apply(wing, front, hind);
         left.render(pose, vertices, light, overlay);
         right.render(pose, vertices, light, overlay);
-    }
-
-    public void renderEyelids(PoseStack pose, VertexConsumer vertices, int light, int overlay) {
-        head.xScale = 1.005F;
-        head.zScale = 1.005F;
-        head.render(pose, vertices, light, overlay);
-        head.resetPose();
     }
 
     private static void place(ModelPart part, DragonFrame.Joint joint) {

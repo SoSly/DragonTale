@@ -9,15 +9,12 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
-import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonAnimation;
 import org.sosly.dragontale.renderer.model.DragonModel;
 import org.sosly.dragontale.renderer.model.DragonRig;
 
 public final class DragonRenderer extends EntityRenderer<BaseDragon> {
-    private static final ResourceLocation EYELIDS = ResourceLocation.fromNamespaceAndPath(
-        DragonTale.MOD_ID, "textures/entity/dragon/eyelids.png");
     private final DragonModel model;
     private final DragonRig rig;
 
@@ -54,9 +51,6 @@ public final class DragonRenderer extends EntityRenderer<BaseDragon> {
             pose.scale(-1, -1, 1);
             pose.translate(0, -1, -1.5F);
             rig.render(frame, pose, vertices, light, overlay);
-            if (frame.eyesClosed()) {
-                rig.renderEyelids(pose, buffers.getBuffer(RenderType.entityCutoutNoCull(EYELIDS)), light, overlay);
-            }
         }
         pose.popPose();
         super.render(dragon, yaw, partialTick, pose, buffers, light);
