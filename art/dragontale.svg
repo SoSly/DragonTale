@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="400" height="101" viewBox="0 0 400 101" role="img" aria-labelledby="banner-title">
+  <title id="banner-title">DragonTale</title>
+  <defs>
+    <clipPath id="banner">
+      <rect x="20" y="9" width="358" height="83" rx="11"/>
+    </clipPath>
+    <!-- Shared TALE mark: never re-typeset or reposition. -->
+    <path id="tale-mark" fill-rule="evenodd" d="M222 29h30v8h-9v35h-12V37h-9z
+      M258 29h30v43h-13V54h-4v18h-13z M271 37v9h4v-9z
+      M294 29h13v35h13v8h-26z M326 29h30v8h-17v9h12v8h-12v10h17v8h-30z"/>
+    <!-- Mod prefix: Bebas Neue Regular, converted to outlines. -->
+    <path id="mod-prefix" d="M49.67 27H58.31 C63.94 27 66.75 30.84 66.75 38.12V60.88 C66.75 68.16 63.94 72 58.31 72H49.67 Z M58.21 65.57
+        C60.06 65.57 61.09 64.29 61.09 61.2V37.8 C61.09 34.71 60.06 33.43 58.21 33.43H55.33V65.57 Z M70.55
+        27H78.94 C84.77 27 87.32 30.32 87.32 37.35V40.11 C87.32 44.79 86.09 47.74 83.62 48.99V49.11 C86.36 50.14
+        87.37 53.31 87.37 58.63V66.54 C87.37 69.11 87.44 70.46 87.99 72H82.23 C81.82 70.54 81.71 69.81 81.71
+        66.47V58.24 C81.71 54.13 80.77 52.71 78.17 52.71H76.21V72H70.55 Z M78.27 46.29 C80.53 46.29 81.66 44.96
+        81.66 41.53V38.06 C81.66 34.8 80.77 33.43 78.78 33.43H76.21V46.29 Z M95.65 27H103.31 L109.18 72H103.52
+        L102.49 63.06V63.19H96.06 L95.03 72H89.79 Z M101.82 57.09 99.3 34.84H99.2 L96.73 57.09 Z M111.49
+        61.33V37.67 C111.49 30.39 114.44 26.36 119.93 26.36 C125.41 26.36 128.36 30.39 128.36
+        37.67V41.53H123.01V37.22 C123.01 34.26 122.03 32.79 120.08 32.79 C118.13 32.79 117.15 34.26 117.15
+        37.22V61.84 C117.15 64.76 118.13 66.21 120.08 66.21 C122.03 66.21 123.01 64.76 123.01
+        61.84V53.04H120.18V46.61H128.36V61.33 C128.36 68.61 125.41 72.64 119.93 72.64 C114.44 72.64 111.49 68.61
+        111.49 61.33 Z M131.6 61.33V37.67 C131.6 30.47 134.63 26.36 140.19 26.36 C145.74 26.36 148.78 30.47
+        148.78 37.67V61.33 C148.78 68.53 145.74 72.64 140.19 72.64 C134.63 72.64 131.6 68.53 131.6 61.33 Z
+        M143.12 61.78V37.22 C143.12 34.26 142.14 32.79 140.19 32.79 C138.23 32.79 137.26 34.26 137.26
+        37.22V61.78 C137.26 64.74 138.23 66.21 140.19 66.21 C142.14 66.21 143.12 64.74 143.12 61.78 Z M152.58
+        27H159.68 L165.18 53.94H165.29V27H170.33V72H164.51 L157.73 39.15H157.62V72H152.58 Z"/>
+  </defs>
+
+  <g clip-path="url(#banner)">
+    <!-- A pair of watchful eyes under a ridge of dark scales. -->
+    <rect x="20" y="9" width="180" height="83" fill="#30283f"/>
+    <path fill="#403451" d="M20 9h28v8h20v8h18v9h48v-9h18v-8h20V9h28v26h-26v11h-24v11H70V46H46V35H20z"/>
+    <path fill="#514062" d="M20 13h21v8h20v8h14v9H50v-8H33v-7H20z M200 13h-21v8h-20v8h-14v9h25v-8h17v-7h13z
+      M78 9h18v7h28V9h18v12h-15v7H93v-7H78z"/>
+    <path fill="#211c31" d="M20 31h12v8h14v7h16v22H20z M200 31h-12v8h-14v7h-16v22h42z"/>
+    <path fill="#9046ac" d="M23 42h10v5h18v15H29v-5h-6z M197 42h-10v5h-18v15h22v-5h6z"/>
+    <path fill="#d88bed" d="M23 42h10v5h18v10H29v-5h-6z M197 42h-10v5h-18v10h22v-5h6z"/>
+    <path fill="#642b86" d="M35 47h8v15h-8z M177 47h8v15h-8z"/>
+    <path fill="#3f344f" d="M20 76h22v-6h18v9H47v8H20z M200 76h-22v-6h-18v9h13v8h27z
+      M54 92V81h14V67h13V56h58v11h13v14h14v11z"/>
+    <path fill="#514062" d="M68 78h14v-8h56v8h14v14H68z"/>
+    <path fill="#272035" d="M74 81h17v7H74z M129 81h17v7h-17z"/>
+
+    <!-- Mod-specific background color is the only variable on the right. -->
+    <rect id="tale-background" x="200" y="9" width="178" height="83" fill="#77459e"/>
+    <path d="M200 10h178 M200 90h178" fill="none" stroke="#fff" stroke-opacity=".22"/>
+  </g>
+  <rect x="20.5" y="9.5" width="357" height="82" rx="10.5" fill="none" stroke="#172e3c" stroke-opacity=".4"/>
+
+  <use xlink:href="#mod-prefix" y="3" fill="#163043" opacity=".65"/>
+  <use xlink:href="#mod-prefix" fill="#fff"/>
+  <use xlink:href="#tale-mark" y="3" fill="#163043" opacity=".65"/>
+  <use xlink:href="#tale-mark" fill="#fff"/>
+</svg>

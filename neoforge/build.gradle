@@ -1,0 +1,24 @@
+plugins { id 'net.neoforged.moddev' }
+
+neoForge {
+    version = neoforge_version
+    parchment {
+        minecraftVersion = minecraft_version
+        mappingsVersion = parchment_version
+    }
+    mods {
+        dragontale { sourceSet sourceSets.main }
+    }
+    unitTest {
+        enable()
+        testedMod = mods.dragontale
+    }
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+    }
+}
+
+tasks.named('runServer') {
+    standardInput = System.in
+}

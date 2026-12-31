@@ -1,0 +1,12 @@
+.gradle/
+build/
+run/
+logs/
+*.log
+.idea/
+*.iml
+.vscode/
+out/
+.env
+.DS_Store
+hs_err_pid*
