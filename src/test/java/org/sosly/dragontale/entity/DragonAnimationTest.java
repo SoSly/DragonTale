@@ -1,0 +1,51 @@
+package org.sosly.dragontale.entity;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.Test;
+
+class DragonAnimationTest {
+    @Test
+    void samplesFlightHistoryAcrossYawWrapAndBufferRollover() {
+        DragonAnimation animation = new DragonAnimation();
+        for (int i = 0; i < 40; i++) {
+            animation.tick(179, i, Vec3.ZERO, 0, 0, 0);
+        }
+        animation.tick(-179, 40, Vec3.ZERO, 0, 0, 0);
+        assertEquals(180, Math.abs(animation.yaw(0, 0.5F)), 0.001);
+        assertEquals(39.5, animation.height(0, 0.5F));
+        assertEquals(16, animation.height(24, 1));
+        assertEquals(50, animation.pitch(1));
+    }
+
+    @Test
+    void noAiHoldsTheVanillaWingPoseUntilResumed() {
+        DragonAnimation animation = new DragonAnimation();
+        animation.tick(0, 100, Vec3.ZERO, 0, 0, 0);
+        animation.holdWings();
+        assertEquals(0.5F, animation.previousFlap());
+        assertEquals(0.5F, animation.flap());
+        animation.tick(0, 100, Vec3.ZERO, 0, 0, 0);
+        assertEquals(0.5F, animation.previousFlap());
+        assertEquals(0.7F, animation.flap(), 0.0001F);
+    }
+
+    @Test
+    void perchAndHeadPoseDoNotRequireFlightOrFightPhases() {
+        DragonAnimation animation = new DragonAnimation();
+        double[] origin = {0, 100, 0};
+        double[] sample = {0, 98, 0};
+        animation.tick(0, 100, Vec3.ZERO, 0, 0, 0);
+        assertEquals(-2F, animation.neckOffset(4, origin, sample));
+        animation.tick(0, 100, Vec3.ZERO, 0.5F, 0, 0);
+        assertEquals(2F, animation.neckOffset(4, origin, origin));
+        animation.tick(0, 100, Vec3.ZERO, 1, -0.4F, 0.5F);
+        assertEquals(4F, animation.neckOffset(4, origin, sample));
+        assertEquals(-0.4F, animation.headPitch());
+        assertEquals(0.5F, animation.jawOpening());
+        assertEquals(0.1F, animation.flap() - animation.previousFlap(), 0.0001);
+        animation.freeze();
+        assertEquals(animation.previousFlap(), animation.flap());
+    }
+}

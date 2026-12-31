@@ -1,5 +1,9 @@
 plugins { id 'fabric-loom' }
 
+loom {
+    accessWidenerPath = file('src/main/resources/dragontale.accesswidener')
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.layered {

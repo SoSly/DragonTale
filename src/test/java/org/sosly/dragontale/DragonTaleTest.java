@@ -10,6 +10,16 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class DragonTaleTest {
     @Test
+    void cherryBlossomFitsTheDragonLayer() throws IOException {
+        try (var stream = DragonTale.class.getResourceAsStream("/assets/dragontale/textures/entity/dragon/cherry_blossom.png")) {
+            assertNotNull(stream);
+            var skin = ImageIO.read(stream);
+            assertEquals(256, skin.getWidth());
+            assertEquals(256, skin.getHeight());
+        }
+    }
+
+    @Test
     void includesSeriesBanner() throws IOException {
         try (var stream = DragonTale.class.getResourceAsStream("/" + DragonTale.MOD_ID + ".png")) {
             assertNotNull(stream);
