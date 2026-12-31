@@ -3,6 +3,7 @@ package org.sosly.dragontale.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import java.util.function.Predicate;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -12,17 +13,35 @@ import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.BaseDragon;
 
 public final class DragonCommands {
+    private static final SimpleCommandExceptionType NOT_DRAGON = new SimpleCommandExceptionType(
+        Component.translatable("commands.dragontale.status.not_dragon"));
+
     private DragonCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal(DragonTale.MOD_ID)
             .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
+            .then(Commands.literal("status")
+                .executes(context -> {
+                    DragonStatusMonitor.dismiss(context.getSource().getPlayerOrException());
+                    return 1;
+                })
+                .then(Commands.argument("target", EntityArgument.entity()).executes(DragonCommands::status)))
             .then(Commands.literal("freeze")
                 .then(Commands.argument("targets", EntityArgument.entities())
                     .executes(context -> apply(context, BaseDragon::freeze, "commands.dragontale.freeze"))))
             .then(Commands.literal("unfreeze")
                 .then(Commands.argument("targets", EntityArgument.entities())
                     .executes(context -> apply(context, BaseDragon::unfreeze, "commands.dragontale.unfreeze")))));
+    }
+
+    private static int status(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        var player = context.getSource().getPlayerOrException();
+        if (!(EntityArgument.getEntity(context, "target") instanceof BaseDragon dragon)) {
+            throw NOT_DRAGON.create();
+        }
+        DragonStatusMonitor.watch(player, dragon);
+        return 1;
     }
 
     private static int apply(CommandContext<CommandSourceStack> context, Predicate<BaseDragon> action, String message)

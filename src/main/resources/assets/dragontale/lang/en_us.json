@@ -1,5 +1,14 @@
 {
   "commands.dragontale.freeze": "Dragons frozen: %s",
   "commands.dragontale.unfreeze": "Dragons unfrozen: %s",
-  "entity.dragontale.dragon": "Cherry Blossom Dragon"
+  "commands.dragontale.status.not_dragon": "Target is not a dragon",
+  "entity.dragontale.dragon": "Cherry Blossom Dragon",
+  "hud.dragontale.status.active": "%s #%s [ACTIVE]",
+  "hud.dragontale.status.frozen": "%s #%s [FROZEN]",
+  "hud.dragontale.status.behaviors": "Behaviors: %s",
+  "hud.dragontale.status.no_behaviors": "Behaviors: None",
+  "hud.dragontale.status.navigation": "Navigation: %s (%s blocks)",
+  "hud.dragontale.status.no_navigation": "Navigation: None",
+  "hud.dragontale.status.memories": "Memories:",
+  "hud.dragontale.status.no_memories": "Memories: None"
 }
