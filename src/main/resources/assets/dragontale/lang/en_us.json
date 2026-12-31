@@ -1,5 +1,5 @@
 {
   "commands.dragontale.freeze": "Dragons frozen: %s",
   "commands.dragontale.unfreeze": "Dragons unfrozen: %s",
-  "entity.dragontale.test_dragon": "Cherry Blossom Dragon"
+  "entity.dragontale.dragon": "Cherry Blossom Dragon"
 }
