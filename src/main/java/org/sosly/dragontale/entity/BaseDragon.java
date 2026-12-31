@@ -211,16 +211,21 @@ public abstract class BaseDragon extends Mob {
             animation.freeze();
             return;
         }
-        if (isHoldingPose()) {
-            animation.holdPose(getYRot(), getY(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
-        } else {
-            animation.tick(getYRot(), getY(), getDeltaMovement(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
-            if (isNoAi()) {
-                animation.holdWings();
-            }
-        }
+        tickAnimation();
         for (DragonPart part : parts) {
             part.updatePosition();
+        }
+    }
+
+    private void tickAnimation() {
+        if (isHoldingPose()) {
+            animation.holdPose(getYRot(), getY(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
+            return;
+        }
+
+        animation.tick(getYRot(), getY(), getDeltaMovement(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
+        if (isNoAi()) {
+            animation.holdWings();
         }
     }
 }
