@@ -35,6 +35,10 @@ public final class DragonStatusMonitor {
         MONITORS.entrySet().removeIf(entry -> !entry.getValue().update(entry.getKey()));
     }
 
+    static void refresh(BaseDragon dragon) {
+        MONITORS.entrySet().removeIf(entry -> entry.getValue().dragon == dragon && !entry.getValue().update(entry.getKey()));
+    }
+
     private boolean update(ServerGamePacketListenerImpl connection) {
         if (!connection.isAcceptingMessages()) {
             return false;

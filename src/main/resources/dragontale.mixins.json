@@ -1,8 +1,9 @@
 {
   "required": true,
   "minVersion": "0.8",
-  "package": "org.sosly.dragontale.mixin.client",
+  "package": "org.sosly.dragontale.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["DragonModelMixin"],
+  "mixins": ["BrainAccessor"],
+  "client": ["client.DragonModelMixin"],
   "injectors": { "defaultRequire": 1 }
 }

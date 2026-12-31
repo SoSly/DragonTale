@@ -19,8 +19,15 @@ public final class DragonCommands {
     private DragonCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        register(dispatcher, new BrainCommands());
+    }
+
+    static void register(CommandDispatcher<CommandSourceStack> dispatcher, BrainCommands brain) {
         dispatcher.register(Commands.literal(DragonTale.MOD_ID)
             .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
+            .then(brain.memory.build())
+            .then(Commands.literal("sense").then(brain.sensors))
+            .then(Commands.literal("do").then(brain.behaviors))
             .then(Commands.literal("status")
                 .executes(context -> {
                     DragonStatusMonitor.dismiss(context.getSource().getPlayerOrException());

@@ -1,0 +1,359 @@
+package org.sosly.dragontale.command;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.google.common.collect.ImmutableList;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.Suggestion;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import net.minecraft.SharedConstants;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.commands.arguments.selector.options.EntitySelectorOptions;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.util.profiling.InactiveProfiler;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.Brain;
+import net.minecraft.world.entity.ai.behavior.Behavior;
+import net.minecraft.world.entity.ai.behavior.BehaviorControl;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.MemoryStatus;
+import net.minecraft.world.entity.ai.sensing.SensorType;
+import net.minecraft.world.entity.schedule.Activity;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
+import org.sosly.dragontale.entity.ai.sensing.DragonSensor;
+
+class BrainCommandsTest {
+    private final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+    private final ServerLevel level = serverLevel();
+    private final FixtureDragon dragon = new FixtureDragon(level);
+    private final CommandSource source = mock(CommandSource.class);
+    private final CommandSourceStack operator = new CommandSourceStack(source, Vec3.ZERO, Vec2.ZERO, level, 2,
+        "operator", Component.literal("operator"), null, dragon);
+    private final Brain<BaseDragon> brain = dragon.getBrain();
+
+    private final Move move = new Move();
+    private final Hold hold = new Hold();
+    private final Watch watch = new Watch();
+
+    private abstract static class Probe extends DragonBehavior<Boolean> {
+        int ticks;
+        int stops;
+        boolean input;
+
+        Probe() {
+            super(Map.of(MemoryModuleType.NEAREST_BED, MemoryStatus.VALUE_PRESENT), 20);
+        }
+
+        @Override
+        protected void start(ServerLevel level, BaseDragon dragon, long time, Optional<Boolean> input) {
+            this.input = input.orElse(false);
+            ticks = 0;
+        }
+
+        @Override
+        protected boolean canStillUse(ServerLevel level, BaseDragon dragon, long time) {
+            return ticks == 0;
+        }
+
+        @Override
+        protected void tick(ServerLevel level, BaseDragon dragon, long time) {
+            ticks++;
+        }
+
+        @Override
+        protected void stop(ServerLevel level, BaseDragon dragon, long time) {
+            stops++;
+        }
+    }
+
+    private static final class Hold extends Probe {
+        @Override
+        protected boolean conflictsWith(BehaviorControl<? super BaseDragon> other) {
+            return other instanceof Move;
+        }
+    }
+
+    private static final class Watch extends Probe {}
+
+    private static final class Move extends Probe {
+        @Override
+        protected boolean canStart(ServerLevel level, BaseDragon dragon) {
+            return false;
+        }
+    }
+
+    private static final class FixtureSensor extends DragonSensor {
+        private static final SensorType<FixtureSensor> TYPE = new SensorType<>(FixtureSensor::new);
+        private int scans;
+
+        FixtureSensor() {
+            super(1);
+        }
+
+        @Override
+        public Set<MemoryModuleType<?>> requires() {
+            return Set.of(MemoryModuleType.IS_PANICKING);
+        }
+
+        @Override
+        public List<Integer> scan(ServerLevel level, BaseDragon dragon) {
+            scans++;
+            if (scans == 2) {
+                dragon.getBrain().eraseMemory(MemoryModuleType.IS_PANICKING);
+                return List.of();
+            }
+            dragon.getBrain().setMemory(MemoryModuleType.IS_PANICKING, true);
+            return List.of(scans);
+        }
+    }
+
+    private static final class FixtureDragon extends BaseDragon {
+        @SuppressWarnings("unchecked")
+        FixtureDragon(ServerLevel level) {
+            super((EntityType<? extends BaseDragon>) (EntityType<?>) EntityType.ENDER_DRAGON, level);
+        }
+
+        @Override
+        protected Brain.Provider<BaseDragon> brainProvider() {
+            return Brain.provider(List.of(MemoryModuleType.LAST_SLEPT, MemoryModuleType.IS_PANICKING,
+                MemoryModuleType.NEAREST_BED, MemoryModuleType.ATTACK_TARGET), List.of(FixtureSensor.TYPE));
+        }
+
+        void tickBrain() {
+            customServerAiStep();
+        }
+
+        @Override
+        public void travel(Vec3 movement) {}
+
+        @Override
+        protected void pushEntities() {}
+    }
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        EntitySelectorOptions.bootStrap();
+    }
+
+    private static ServerLevel serverLevel() {
+        var level = mock(ServerLevel.class);
+        when(level.getRandom()).thenReturn(RandomSource.create(1));
+        when(level.getBlockState(any())).thenReturn(Blocks.AIR.defaultBlockState());
+        when(level.getProfiler()).thenReturn(InactiveProfiler.INSTANCE);
+        when(level.getProfilerSupplier()).thenReturn(level::getProfiler);
+        return level;
+    }
+
+    @BeforeEach
+    void register() {
+        when(source.acceptsSuccess()).thenReturn(true);
+        brain.addActivity(Activity.IDLE, 0, ImmutableList.of(hold, move, watch));
+        brain.useDefaultActivity();
+        var commands = new BrainCommands();
+        commands.behaviors.then(Commands.literal("move")
+            .executes(BehaviorCommand.start(Move.class, (context, target) ->
+                BehaviorCommand.require(target, MemoryModuleType.IS_PANICKING, "fast")))
+            .then(Commands.argument("fast", BoolArgumentType.bool())
+                .executes(BehaviorCommand.start(Move.class, (context, target) -> BoolArgumentType.getBool(context, "fast")))));
+        commands.behaviors.then(Commands.literal("hold").executes(BehaviorCommand.start(Hold.class, (context, target) -> true)));
+        commands.behaviors.then(Commands.literal("watch").executes(BehaviorCommand.start(Watch.class, (context, target) -> true)));
+        commands.sensor("probe", FixtureSensor.TYPE);
+        commands.memory.register("slept", MemoryModuleType.LAST_SLEPT, LongArgumentType.longArg(0), LongArgumentType::getLong);
+        commands.memory.register("panic", MemoryModuleType.IS_PANICKING, BoolArgumentType.bool(), BoolArgumentType::getBool);
+        commands.memory.register("bed", MemoryModuleType.NEAREST_BED, BlockPosArgument.blockPos(), BlockPosArgument::getBlockPos);
+        commands.memory.register("target", MemoryModuleType.ATTACK_TARGET, EntityArgument.entity(),
+            (context, argument) -> EntityArgument.getEntity(context, argument) instanceof LivingEntity entity ? entity : null);
+        DragonCommands.register(dispatcher, commands);
+    }
+
+    @Test
+    void appliesCommandsIndependentlyAcrossMixedTargets() throws CommandSyntaxException {
+        var other = new FixtureDragon(level);
+        var otherMove = new Move();
+        other.getBrain().addActivity(Activity.IDLE, 0, ImmutableList.of(otherMove));
+        other.freeze();
+        doAnswer(call -> {
+            List<Entity> matches = call.getArgument(3);
+            matches.addAll(List.of(dragon, dragon.getParts()[0], other));
+            return null;
+        }).when(level).getEntities(any(), any(), any(), any(), anyInt());
+        assertEquals(2, execute("memory @e[distance=..10] set slept 1"));
+        assertTrue(other.getBrain().hasMemoryValue(MemoryModuleType.LAST_SLEPT));
+        assertTrue(brain.hasMemoryValue(MemoryModuleType.LAST_SLEPT));
+        assertEquals(2, execute("sense @e[distance=..10] probe"));
+        execute("memory @s clear panic");
+        assertEquals(1, execute("do @e[distance=..10] move"));
+        assertEquals(Behavior.Status.STOPPED, move.getStatus());
+        assertEquals(Behavior.Status.RUNNING, otherMove.getStatus());
+        assertTrue(other.isFrozen());
+    }
+
+    @Test
+    void resolvesInputBeforeInterruptingOnlyConflicts() throws CommandSyntaxException {
+        assertEquals(List.of("hold", "move", "watch"), suggestions("do @s "));
+        assertEquals(List.of("false", "true"), suggestions("do @s move "));
+        execute("do @s hold");
+        execute("do @s watch");
+        var missing = assertThrows(CommandSyntaxException.class, () -> execute("do @s move"));
+        assertEquals(Component.translatable("commands.dragontale.do.missing", "fast"), missing.getRawMessage());
+        assertEquals(0, hold.stops);
+        execute("sense @s probe");
+        execute("do @s move");
+        assertTrue(move.input);
+        assertEquals(1, hold.stops);
+        assertEquals(Behavior.Status.RUNNING, watch.getStatus());
+        assertEquals(Behavior.Status.RUNNING, move.getStatus());
+        var hud = DragonStatus.capture(dragon).lines();
+        assertTrue(hud.contains(Component.translatable("hud.dragontale.status.behaviors", "Move, Watch")));
+        assertTrue(hud.contains(Component.literal("  minecraft:is_panicking: true")));
+        execute("do @s move false");
+        assertFalse(move.input);
+        assertEquals(1, move.stops);
+        assertEquals(0, watch.stops);
+    }
+
+    @Test
+    void autonomousConflictCannotRestartOverCommand() throws CommandSyntaxException {
+        execute("memory @s set bed 1 2 3");
+        dragon.tickBrain();
+        assertEquals(Behavior.Status.RUNNING, hold.getStatus());
+        assertEquals(Behavior.Status.STOPPED, move.getStatus());
+        execute("do @s move true");
+        dragon.tickBrain();
+        assertEquals(Behavior.Status.STOPPED, hold.getStatus());
+        assertEquals(1, move.ticks);
+        dragon.tickBrain();
+        dragon.tickBrain();
+        assertEquals(Behavior.Status.STOPPED, move.getStatus());
+        assertEquals(Behavior.Status.RUNNING, hold.getStatus());
+    }
+
+    @Test
+    void frozenDragonRunsOnlyCommandedBehaviorAndReturnsToHeldPose() throws CommandSyntaxException {
+        dragon.freeze();
+        execute("do @s move true");
+        dragon.aiStep();
+        assertTrue(dragon.isFrozen());
+        assertFalse(dragon.isHoldingPose());
+        assertEquals(1, move.ticks);
+        dragon.aiStep();
+        assertEquals(1, move.stops);
+        assertTrue(dragon.isHoldingPose());
+        assertTrue(dragon.isFrozen());
+        assertFalse(brain.hasMemoryValue(MemoryModuleType.IS_PANICKING));
+    }
+
+    @Test
+    void manualScanUsesTheScheduledInstanceAndDoesNotResumeItsBrain() throws CommandSyntaxException {
+        assertEquals(List.of("probe"), suggestions("sense @s "));
+        dragon.tickBrain();
+        assertTrue(brain.hasMemoryValue(MemoryModuleType.IS_PANICKING));
+        dragon.freeze();
+        assertEquals(1, execute("sense @s probe"));
+        assertFalse(brain.hasMemoryValue(MemoryModuleType.IS_PANICKING));
+        verifyFeedback(Component.translatable("commands.dragontale.sense.empty", "probe"));
+        dragon.tickBrain();
+        assertFalse(brain.hasMemoryValue(MemoryModuleType.IS_PANICKING));
+        execute("sense @s probe");
+        verifyFeedback(Component.literal("probe: [3]"));
+        assertTrue(brain.hasMemoryValue(MemoryModuleType.IS_PANICKING));
+        assertTrue(dragon.isFrozen());
+    }
+
+    private void verifyFeedback(Component message) {
+        verify(source).sendSystemMessage(Component.translatable("commands.dragontale.result", dragon.getName(), dragon.getId(), message));
+    }
+
+    @Test
+    void editsTheBrainAndReplacesExpiry() throws CommandSyntaxException {
+        assertEquals(1, execute("memory @s set slept 123 40"));
+        assertEquals(123L, brain.getMemory(MemoryModuleType.LAST_SLEPT).orElseThrow());
+        assertEquals(40L, brain.getTimeUntilExpiry(MemoryModuleType.LAST_SLEPT));
+        dragon.tickBrain();
+        assertEquals(1, execute("memory @s get slept"));
+        verifyFeedback(Component.translatable("commands.dragontale.memory.timed", "slept: 123", 39L));
+        execute("memory @s clear panic");
+        assertEquals(1, execute("memory @s list"));
+        execute("memory @s set slept 456");
+        assertEquals(Long.MAX_VALUE, brain.getTimeUntilExpiry(MemoryModuleType.LAST_SLEPT));
+        assertEquals(List.of("minecraft:last_slept: 456"), DragonStatus.memories(brain));
+        execute("memory @s clear slept");
+        assertFalse(brain.hasMemoryValue(MemoryModuleType.LAST_SLEPT));
+    }
+
+    @Test
+    void expiryOnlyAdvancesWhenTheBrainIsActive() throws CommandSyntaxException {
+        assertTrue(dragon.freeze());
+        execute("memory @s set slept 123 2");
+        dragon.tickBrain();
+        assertEquals(2L, brain.getTimeUntilExpiry(MemoryModuleType.LAST_SLEPT));
+        assertTrue(dragon.unfreeze());
+        dragon.tickBrain();
+        assertEquals(1L, brain.getTimeUntilExpiry(MemoryModuleType.LAST_SLEPT));
+        dragon.tickBrain();
+        dragon.tickBrain();
+        assertFalse(brain.hasMemoryValue(MemoryModuleType.LAST_SLEPT));
+    }
+
+    @Test
+    void rejectsBadInputBeforeReplacingMemory() throws CommandSyntaxException {
+        execute("memory @s set slept 42 10");
+        for (String input : List.of("oops", "-1", "3 0", "3 -2", "3 5 extra")) {
+            assertThrows(CommandSyntaxException.class, () -> execute("memory @s set slept " + input));
+        }
+        assertEquals(42L, brain.getMemory(MemoryModuleType.LAST_SLEPT).orElseThrow());
+        assertEquals(10L, brain.getTimeUntilExpiry(MemoryModuleType.LAST_SLEPT));
+    }
+
+    @Test
+    void usesVanillaValueParsersAndSuggestions() throws CommandSyntaxException {
+        assertTrue(suggestions("memory @s get ").contains("bed"));
+        assertEquals(List.of("false", "true"), suggestions("memory @s set panic "));
+        execute("memory @s set target @s");
+        assertEquals(dragon, brain.getMemory(MemoryModuleType.ATTACK_TARGET).orElseThrow());
+        execute("memory @s set bed ~1 ~2 ~3");
+        assertEquals("1, 2, 3", brain.getMemory(MemoryModuleType.NEAREST_BED).orElseThrow().toShortString());
+    }
+
+    private List<String> suggestions(String command) {
+        var parse = dispatcher.parse("dragontale " + command, operator);
+        return dispatcher.getCompletionSuggestions(parse).join().getList().stream().map(Suggestion::getText).toList();
+    }
+
+    private int execute(String command) throws CommandSyntaxException {
+        return dispatcher.execute("dragontale " + command, operator);
+    }
+}

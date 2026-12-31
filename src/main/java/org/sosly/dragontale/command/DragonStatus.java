@@ -60,7 +60,7 @@ final class DragonStatus {
         return memories;
     }
 
-    private static String describe(Object value) {
+    static String describe(Object value) {
         return switch (value) {
             case Entity entity -> entity.getName().getString() + " #" + entity.getId();
             case WalkTarget target -> describe(target.getTarget());
