@@ -1,0 +1,120 @@
+package org.sosly.dragontale.entity.ai.control;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
+import org.sosly.dragontale.entity.ai.control.FlightGoal.Clearance;
+import org.sosly.dragontale.entity.animation.DragonStance;
+
+class FlightStepTest {
+    private static final FlightClearance OPEN_AIR = new FlightClearance(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Vec3.ZERO);
+
+    @Test
+    void fastPassCanCrossTheEntireToleranceBetweenTicks() {
+        var through = new FlightGoal(Vec3.ZERO, Arrival.FLY_THROUGH, 120, 1, Clearance.NORMAL);
+        var stop = new FlightGoal(Vec3.ZERO, Arrival.FLY_TO, 120, 1, Clearance.NORMAL);
+        Vec3 before = new Vec3(0, 0, 3);
+        Vec3 after = new Vec3(0, 0, -3);
+        Vec3 velocity = after.subtract(before);
+        assertTrue(through.reached(before, after, velocity));
+        assertFalse(through.reached(before.add(2, 0, 0), after.add(2, 0, 0), velocity));
+        assertFalse(stop.reached(before, Vec3.ZERO, velocity));
+        assertFalse(stop.reached(before, after, Vec3.ZERO));
+        assertTrue(stop.reached(before, Vec3.ZERO, Vec3.ZERO));
+        var step = FlightStep.steer(before, velocity, 0, through, OPEN_AIR);
+        assertEquals(velocity, step.velocity());
+        assertEquals(DragonStance.FLY, step.stance());
+    }
+
+    @Test
+    void cruiseTurnsAtSeventeenBlocksWithoutReducingTheBank() {
+        var goal = new FlightGoal(new Vec3(100, 0, 0), Arrival.FLY_THROUGH, 16, 2, Clearance.NORMAL);
+        var step = FlightStep.steer(Vec3.ZERO, new Vec3(0, 0, -0.8), 0, goal, OPEN_AIR);
+        assertEquals(17, step.velocity().horizontalDistance() / Math.toRadians(step.yaw()), 0.001);
+        assertEquals(-0.3223, step.bank(), 0.001);
+    }
+
+    @Test
+    void slowTurnsNeverPivotInsideEightBlocks() {
+        for (double speed : new double[] {0.05, 0.2, 0.4, 0.5}) {
+            var goal = new FlightGoal(new Vec3(-50, 0, 0), Arrival.FLY_THROUGH, speed * 20, 2, Clearance.NORMAL);
+            var step = FlightStep.steer(Vec3.ZERO, new Vec3(0, 0, -speed), 0, goal, OPEN_AIR);
+            assertEquals(8, step.velocity().horizontalDistance() / Math.toRadians(-step.yaw()), 0.001);
+        }
+    }
+
+    @Test
+    void fasterTurnsCarryMomentumAndBankIntoTheTurn() {
+        var goal = new FlightGoal(new Vec3(50, 0, 0), Arrival.FLY_THROUGH, 40, 2, Clearance.NORMAL);
+        var slow = FlightStep.steer(Vec3.ZERO, new Vec3(0, 0, -0.4), 0, goal, OPEN_AIR);
+        var fast = FlightStep.steer(Vec3.ZERO, new Vec3(0, 0, -2), 0, goal, OPEN_AIR);
+        assertTrue(fast.yaw() > 0 && fast.yaw() < slow.yaw());
+        assertTrue(fast.velocity().z < -1.9);
+        assertTrue(fast.bank() < 0);
+        assertTrue(fast.velocity().x > 0);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Arrival.class)
+    void circlesBackAfterAMissAndCompletesOnlyItsRequestedArrival(Arrival arrival) {
+        for (double height : new double[] {-25, 0, 25}) {
+            var goal = new FlightGoal(new Vec3(0, height, 4), arrival, 32, 2, Clearance.NORMAL);
+            Vec3 position = Vec3.ZERO;
+            Vec3 velocity = new Vec3(0, 0, -1.6);
+            float yaw = 0;
+            boolean arrived = false;
+            boolean braked = false;
+            for (int tick = 0; tick < 400; tick++) {
+                FlightStep step = FlightStep.steer(position, velocity, yaw, goal, OPEN_AIR);
+                braked |= step.stance() == DragonStance.BACKWING && step.velocity().length() < velocity.length();
+                Vec3 from = position;
+                velocity = step.velocity();
+                yaw = step.yaw();
+                position = from.add(velocity);
+                if (goal.reached(from, position, velocity)) {
+                    arrived = true;
+                    break;
+                }
+            }
+            assertTrue(arrived, "Missed " + goal + " at " + position);
+            assertEquals(arrival == Arrival.FLY_TO, braked);
+            assertEquals(arrival == Arrival.FLY_TO, velocity.length() == 0);
+        }
+    }
+
+    @Test
+    void flightClearsARidgeAndGraduallyReturnsToCourse() {
+        var goal = new FlightGoal(new Vec3(0, 0, -120), Arrival.FLY_THROUGH, 16, 2, Clearance.NORMAL);
+        Vec3 position = Vec3.ZERO;
+        Vec3 velocity = new Vec3(0, 0, -0.8);
+        for (int tick = 0; tick < 240 && position.z > -115; tick++) {
+            double floor = position.z < -10 && position.z > -65 ? 9 : -5;
+            var space = new FlightClearance(floor, Double.POSITIVE_INFINITY, Vec3.ZERO);
+            FlightStep step = FlightStep.steer(position, velocity, 0, goal, space);
+            assertTrue(Math.abs(step.velocity().y - velocity.y) < 0.04);
+            velocity = step.velocity();
+            position = position.add(velocity);
+            if (position.z < -36 && position.z > -65) {
+                assertTrue(position.y >= 8, "Clearance at " + position);
+            }
+        }
+        assertTrue(position.z <= -115);
+        assertEquals(0, position.y, 2);
+    }
+
+    @Test
+    void kineticDamageUsesOnlyHorizontalSpeedLostAfterBraking() {
+        Vec3 velocity = new Vec3(0.6, 0, -0.8);
+        assertEquals(1, FlightControl.kineticDamage(velocity, new Vec3(0.6, 0, 0)), 0.001);
+        assertEquals(0, FlightControl.kineticDamage(new Vec3(0.3, -3, 0), Vec3.ZERO));
+        var brake = FlightStep.brake(velocity, 0);
+        assertEquals(DragonStance.BACKWING, brake.stance());
+        assertEquals(6.35, FlightControl.kineticDamage(brake.velocity(), Vec3.ZERO), 0.001);
+    }
+}

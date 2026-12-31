@@ -1,6 +1,7 @@
 package org.sosly.dragontale.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -8,9 +9,12 @@ import java.util.function.Predicate;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
 import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.ai.behavior.Fly;
+import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 import org.sosly.dragontale.entity.animation.DragonStance;
 
 public final class DragonCommands {
@@ -24,7 +28,19 @@ public final class DragonCommands {
         for (DragonStance stance : DragonStance.values()) {
             brain.pose(stance.commandName(), stance);
         }
+        flight(brain, "fly_to", Arrival.FLY_TO);
+        flight(brain, "fly_through", Arrival.FLY_THROUGH);
         register(dispatcher, brain);
+    }
+
+    private static void flight(BrainCommands brain, String name, Arrival arrival) {
+        brain.behaviors.then(Commands.literal(name)
+            .then(Commands.argument("pos", Vec3Argument.vec3())
+                .executes(BehaviorCommand.start(Fly.class, (context, dragon) ->
+                    Fly.command(Vec3Argument.getVec3(context, "pos"), arrival, dragon.cruisingSpeed())))
+                .then(Commands.argument("speed", DoubleArgumentType.doubleArg(Double.MIN_VALUE))
+                    .executes(BehaviorCommand.start(Fly.class, (context, dragon) ->
+                        Fly.command(Vec3Argument.getVec3(context, "pos"), arrival, DoubleArgumentType.getDouble(context, "speed")))))));
     }
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher, BrainCommands brain) {

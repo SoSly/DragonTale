@@ -4,6 +4,7 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import java.util.Collection;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
@@ -16,10 +17,16 @@ final class BehaviorCommand {
     private static final DynamicCommandExceptionType MISSING = new DynamicCommandExceptionType(name ->
         Component.translatable("commands.dragontale.do.missing", name));
 
+    private static final SimpleCommandExceptionType STUNNED = new SimpleCommandExceptionType(
+        Component.translatable("commands.dragontale.do.stunned"));
+
     private BehaviorCommand() {}
 
     static <T> Command<CommandSourceStack> start(Class<? extends DragonBehavior<T>> type, Input<T> input) {
         return BrainCommands.each((context, dragon) -> {
+            if (dragon.flight().isStunned()) {
+                throw STUNNED.create();
+            }
             var brain = (BrainAccessor) dragon.getBrain();
             var behavior = brain.getDragonTaleBehaviors().values().stream()
                 .flatMap(activities -> activities.values().stream())

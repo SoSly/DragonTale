@@ -17,8 +17,11 @@ public final class TestDragon extends BaseDragon {
     }
 
     @Override
-    public boolean isNoGravity() {
-        return true;
+    protected double getDefaultGravity() {
+        if (commandedPose().isPresent() && !flight().isStunned()) {
+            return 0;
+        }
+        return super.getDefaultGravity();
     }
 
     @Override

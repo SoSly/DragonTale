@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.Optional;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonPose;
 
@@ -12,6 +13,11 @@ public final class TestAnimations extends DragonBehavior<Void> {
 
     public TestAnimations() {
         super(Map.of(), CYCLE);
+    }
+
+    @Override
+    protected boolean conflictsWith(BehaviorControl<? super BaseDragon> other) {
+        return other instanceof Fly;
     }
 
     @Override

@@ -1,10 +1,12 @@
 package org.sosly.dragontale.entity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.sosly.dragontale.entity.animation.DragonAnimation;
+import org.sosly.dragontale.entity.animation.DragonStance;
 
 class DragonHitboxTest {
     @Test
@@ -17,6 +19,20 @@ class DragonHitboxTest {
                 assertEquals(0.625F, part.damage(0.5F), part.name());
             }
         }
+    }
+
+    @Test
+    void bankingLowersTheInsideWingAndKeepsTheTorsoOnItsPivot() {
+        DragonAnimation animation = new DragonAnimation();
+        animation.tick(0, 100, Vec3.ZERO, 0, 0, 0);
+        animation.tickStance(DragonStance.FLY, 3);
+        Vec3 body = DragonHitbox.BODY.offset(animation);
+        double wing = DragonHitbox.LEFT_WING.offset(animation).y;
+        animation.tickBank(-0.5F);
+        assertEquals(-0.25F, animation.bank(0.5F));
+        assertEquals(body, DragonHitbox.BODY.offset(animation));
+        assertTrue(DragonHitbox.LEFT_WING.offset(animation).y < wing);
+        assertTrue(DragonHitbox.RIGHT_WING.offset(animation).y > wing);
     }
 
     @Test

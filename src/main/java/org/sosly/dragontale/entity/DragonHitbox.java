@@ -28,7 +28,7 @@ public enum DragonHitbox {
         float yaw = animation.yaw(0, 1) * Mth.DEG_TO_RAD;
         DragonFrame frame = animation.frame(1);
         if (frame != null) {
-            return posedOffset(frame).yRot(-yaw);
+            return offset(frame, yaw, animation.bank(1));
         }
         float pitch = animation.pitch(1) * Mth.DEG_TO_RAD;
         return switch (this) {
@@ -45,8 +45,14 @@ public enum DragonHitbox {
         };
     }
 
+    Vec3 offset(DragonFrame frame, float yaw, float bank) {
+        double pivot = frame.height() / 16;
+        Vec3 offset = posedOffset(frame).subtract(0, pivot, 0).zRot(-bank).add(0, pivot, 0);
+        return offset.yRot(-yaw).subtract(0, dimensions.height() / 2, 0);
+    }
+
     private Vec3 posedOffset(DragonFrame frame) {
-        Vec3 center = switch (this) {
+        return switch (this) {
             case BODY -> frame.worldOffset(0, 16, 24);
             case LEFT_WING, RIGHT_WING -> {
                 var wing = frame.wing();
@@ -60,7 +66,6 @@ public enum DragonHitbox {
             case TAIL_MIDDLE -> center(frame, frame.tail(6));
             case TAIL_TIP -> center(frame, frame.tail(10));
         };
-        return center.subtract(0, dimensions.height() / 2, 0);
     }
 
     private static Vec3 center(DragonFrame frame, DragonFrame.Joint joint) {

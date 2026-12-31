@@ -9,6 +9,8 @@ public final class DragonAnimation {
     private final float[] rotation = new float[HISTORY];
     private final double[] elevation = new double[HISTORY];
     private int cursor = -1;
+    private float previousBank;
+    private float bank;
     private float previousFlap;
     private float flap;
     private float perch;
@@ -32,6 +34,15 @@ public final class DragonAnimation {
         previousFlap = flap;
         float rate = (float) (0.2 * Math.pow(2, velocity.y) / (1 + 10 * velocity.horizontalDistance()));
         flap += Mth.lerp(perch, rate, 0.1F);
+    }
+
+    public void tickBank(float radians) {
+        previousBank = bank;
+        bank = radians;
+    }
+
+    public float bank(float partialTick) {
+        return Mth.lerp(partialTick, previousBank, bank);
     }
 
     public void tickStance(DragonStance stance, long elapsed) {
@@ -69,6 +80,7 @@ public final class DragonAnimation {
     }
 
     public void freeze() {
+        previousBank = bank;
         previousFlap = flap;
     }
 

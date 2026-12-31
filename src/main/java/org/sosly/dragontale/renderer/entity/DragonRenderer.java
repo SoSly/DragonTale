@@ -47,6 +47,7 @@ public final class DragonRenderer extends EntityRenderer<BaseDragon> {
         } else {
             pose.mulPose(Axis.YP.rotationDegrees(-animation.yaw(0, tick)));
             pose.translate(0, frame.height() / 16, -0.5F);
+            pose.mulPose(Axis.ZP.rotation(animation.bank(tick)));
             pose.mulPose(Axis.XP.rotation(frame.pitch()));
             pose.scale(-1, -1, 1);
             pose.translate(0, -1, -1.5F);

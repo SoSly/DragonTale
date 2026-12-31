@@ -1,5 +1,6 @@
 package org.sosly.dragontale.entity;
 
+import com.google.common.collect.ImmutableList;
 import com.mojang.serialization.Dynamic;
 import java.util.Arrays;
 import java.util.List;
@@ -13,6 +14,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
@@ -22,6 +24,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.behavior.Behavior;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
+import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -29,10 +32,13 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
+import org.sosly.dragontale.entity.ai.behavior.Fly;
+import org.sosly.dragontale.entity.ai.control.FlightControl;
 import org.sosly.dragontale.entity.animation.DragonAnimation;
 import org.sosly.dragontale.entity.animation.DragonStance;
 
 public abstract class BaseDragon extends Mob {
+    public static final double DEFAULT_CRUISE_SPEED = 16;
     private static final ResourceLocation CHERRY_BLOSSOM = ResourceLocation.fromNamespaceAndPath(
         DragonTale.MOD_ID, "textures/entity/dragon/cherry_blossom.png");
     private static final EntityDataAccessor<Integer> STANCE = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.INT);
@@ -41,6 +47,9 @@ public abstract class BaseDragon extends Mob {
     private static final EntityDataAccessor<Float> HEAD = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> JAW = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> HOLDING_POSE = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Float> BANK = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
+    private final FlightControl flight = new FlightControl(this);
+    private Fly fly;
     private boolean frozen;
     private boolean holdingStill;
     private DragonPose commandedPose;
@@ -67,6 +76,8 @@ public abstract class BaseDragon extends Mob {
     @Override
     protected Brain<BaseDragon> makeBrain(Dynamic<?> dynamic) {
         Brain<BaseDragon> brain = brainProvider().makeBrain(dynamic);
+        fly = new Fly();
+        brain.addActivity(Activity.CORE, 0, ImmutableList.of(fly));
         registerBrainGoals(brain);
         return brain;
     }
@@ -85,6 +96,14 @@ public abstract class BaseDragon extends Mob {
             getBrain().tick((ServerLevel) level(), this);
         }
         super.customServerAiStep();
+    }
+
+    public final FlightControl flight() {
+        return flight;
+    }
+
+    public double cruisingSpeed() {
+        return DEFAULT_CRUISE_SPEED;
     }
 
     public final boolean isFrozen() {
@@ -122,11 +141,43 @@ public abstract class BaseDragon extends Mob {
     public final void setStance(DragonStance stance) {
         entityData.set(STANCE, stance == null ? -1 : stance.ordinal());
         entityData.set(STANCE_START, level().getGameTime());
+        entityData.set(BANK, 0F);
+    }
+
+    public final void setFlightPose(DragonStance stance, float bank) {
+        float roll = Mth.approach(entityData.get(BANK), bank, 0.08F);
+        if (stance != DragonStance.STAND && !fitsFlightPose(stance, roll)) {
+            // Level the wings and trail the tail when banking or backwinging would put a part through rock.
+            stance = DragonStance.GLIDE;
+            roll = 0;
+        }
+        if (DragonStance.byId(entityData.get(STANCE)) != stance) {
+            setStance(stance);
+        }
+        entityData.set(BANK, roll);
+    }
+
+    private boolean fitsFlightPose(DragonStance stance, float roll) {
+        long elapsed = level().getGameTime() - entityData.get(STANCE_START);
+        var frame = stance.sample(DragonStance.byId(entityData.get(STANCE)) == stance ? Math.max(1, elapsed) : 1);
+        for (DragonHitbox part : DragonHitbox.values()) {
+            Vec3 center = position().add(part.offset(frame, getYRot() * Mth.DEG_TO_RAD, roll));
+            AABB bounds = part.dimensions().makeBoundingBox(center);
+            if (bounds.intersect(getBoundingBox()).equals(bounds)) {
+                continue;
+            }
+            if (level().getBlockCollisions(this, bounds).iterator().hasNext()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        flight.save(tag);
+        fly.save(this, tag);
         if (commandedPose instanceof DragonStance stance) {
             tag.putString("DragonStance", stance.commandName());
         }
@@ -135,6 +186,10 @@ public abstract class BaseDragon extends Mob {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        flight.load(tag);
+        if (level() instanceof ServerLevel) {
+            fly.load(this, tag);
+        }
         String name = tag.getString("DragonStance");
         for (DragonStance stance : DragonStance.values()) {
             if (stance.commandName().equals(name)) {
@@ -148,6 +203,9 @@ public abstract class BaseDragon extends Mob {
         stopConflictingBehaviors(running -> running instanceof DragonBehavior<?> behavior && behavior.conflictsWith(pose));
         clearCommandedPose();
         commandedPose = pose;
+        if (pose instanceof DragonStance && !flight.isStunned()) {
+            setDeltaMovement(Vec3.ZERO);
+        }
         pose.apply(this);
         entityData.set(HOLDING_POSE, false);
     }
@@ -191,17 +249,52 @@ public abstract class BaseDragon extends Mob {
     }
 
     @Override
+    protected boolean isImmobile() {
+        return flight.isStunned() || super.isImmobile();
+    }
+
+    @Override
     public void travel(Vec3 movement) {
-        if (DragonStance.byId(entityData.get(STANCE)) == DragonStance.HOVER) {
+        if (holdingStill) {
+            return;
+        }
+        if (flight.isStunned()) {
+            super.travel(Vec3.ZERO);
+            if (onGround()) {
+                setFlightPose(DragonStance.STAND, 0);
+            }
+            return;
+        }
+        if (commandedPose == DragonStance.HOVER) {
             setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        if (isEffectiveAi() && !(commandedPose instanceof DragonStance) && flight.isFlying()) {
+            flight.tick();
             return;
         }
         super.travel(movement);
     }
 
     @Override
+    public boolean causeFallDamage(float distance, float multiplier, DamageSource source) {
+        if (!flight.isStunned()) {
+            return super.causeFallDamage(distance, multiplier, source);
+        }
+        // The wall impact's hurt cooldown must not absorb a second impact with the ground.
+        int cooldown = invulnerableTime;
+        invulnerableTime = 0;
+        boolean damaged = super.causeFallDamage(distance, multiplier, source);
+        invulnerableTime = Math.max(cooldown, invulnerableTime);
+        return damaged;
+    }
+
+    @Override
     public void aiStep() {
-        if (frozen && !isDeadOrDying()) {
+        if (!holdingStill) {
+            flight.tickStun();
+        }
+        if (frozen && !isDeadOrDying() && !flight.isStunned() && !flight.isRecovering()) {
             tickCommandedBehaviors((ServerLevel) level());
         }
         super.aiStep();
@@ -288,7 +381,7 @@ public abstract class BaseDragon extends Mob {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(STANCE, -1).define(STANCE_START, 0L);
+        builder.define(STANCE, -1).define(STANCE_START, 0L).define(BANK, 0F);
         builder.define(PERCH, 0F).define(HEAD, 0F).define(JAW, 0F).define(HOLDING_POSE, false);
     }
 
@@ -330,6 +423,7 @@ public abstract class BaseDragon extends Mob {
         }
 
         animation.tick(getYRot(), getY(), getDeltaMovement(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
+        animation.tickBank(entityData.get(BANK));
         animation.tickStance(DragonStance.byId(entityData.get(STANCE)), level().getGameTime() - entityData.get(STANCE_START));
         if (isNoAi()) {
             animation.holdWings();

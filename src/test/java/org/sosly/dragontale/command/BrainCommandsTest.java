@@ -32,6 +32,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.selector.options.EntitySelectorOptions;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.ServerScoreboard;
@@ -61,6 +62,7 @@ import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonPose;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
 import org.sosly.dragontale.entity.ai.behavior.TestAnimations;
+import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 import org.sosly.dragontale.entity.ai.sensing.DragonSensor;
 import org.sosly.dragontale.entity.animation.DragonStance;
 
@@ -261,6 +263,52 @@ class BrainCommandsTest {
         assertEquals(raised, dragon.commandedPose().orElseThrow());
         assertTrue(other.commandedPose().isEmpty());
         assertTrue(other.isFrozen());
+    }
+
+    @Test
+    void flightCommandsResolveCoordinatesAndOverrideOnlyTheCurrentSpeed() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        dragon.freeze();
+        dragon.commandPose(DragonStance.SIT);
+        assertEquals(1, production.execute("dragontale do @s fly_through ~10 ~20 ~-30 65", operator));
+        assertTrue(dragon.commandedPose().isEmpty());
+        var pass = dragon.flight().goal();
+        assertEquals(Arrival.FLY_THROUGH, pass.arrival());
+        assertEquals(new Vec3(10, 20, -30), pass.destination());
+        assertEquals(65, pass.speed());
+        assertTrue(DragonStatus.capture(dragon).lines().contains(Component.translatable("hud.dragontale.status.behaviors", "FlyThrough")));
+        assertThrows(CommandSyntaxException.class, () -> production.execute("dragontale do @s fly_to 1 2 3 0", operator));
+        assertEquals(pass, dragon.flight().goal());
+        assertEquals(1, production.execute("dragontale do @s fly_to ^ ^ ^20", operator));
+        var stop = dragon.flight().goal();
+        assertEquals(Arrival.FLY_TO, stop.arrival());
+        assertEquals(dragon.cruisingSpeed(), stop.speed());
+        assertEquals(20, stop.destination().z, 0.001);
+        dragon.tick();
+        assertTrue(dragon.isFrozen());
+        assertFalse(dragon.isHoldingPose());
+        dragon.commandPose(DragonStance.HOVER);
+        assertNull(dragon.flight().goal());
+    }
+
+    @Test
+    void restoresTheCommandOwnerAndRejectsBehaviorCommandsDuringStun() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        production.execute("dragontale do @s fly_to 4.0 5 6.0 21", operator);
+        CompoundTag saved = new CompoundTag();
+        dragon.addAdditionalSaveData(saved);
+        var restored = new FixtureDragon(level);
+        restored.readAdditionalSaveData(saved);
+        assertEquals(dragon.flight().goal(), restored.flight().goal());
+        restored.commandPose(DragonStance.STAND);
+        assertNull(restored.flight().goal());
+        CompoundTag stun = new CompoundTag();
+        stun.putInt("StunTicks", 60);
+        dragon.flight().load(stun);
+        assertThrows(CommandSyntaxException.class, () -> production.execute("dragontale do @s fly_through 1 2 3", operator));
+        assertThrows(CommandSyntaxException.class, () -> execute("do @s move true"));
     }
 
     @Test
