@@ -13,6 +13,8 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.Brain;
@@ -23,6 +25,7 @@ import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
@@ -244,6 +247,26 @@ public abstract class BaseDragon extends Mob {
         return false;
     }
 
+    @Override
+    protected void pushEntities() {
+        // Defer contact until this tick's pose has positioned the parts.
+    }
+
+    private void pushFromParts() {
+        AABB bounds = parts[0].getBoundingBox();
+        for (int i = 1; i < parts.length; i++) {
+            bounds = bounds.minmax(parts[i].getBoundingBox());
+        }
+        for (Entity entity : level().getEntities(this, bounds, EntitySelector.pushableBy(this))) {
+            for (DragonPart part : parts) {
+                if (part.getBoundingBox().intersects(entity.getBoundingBox())) {
+                    entity.push(part);
+                    break;
+                }
+            }
+        }
+    }
+
     public final boolean isMultipartEntity() {
         return true;
     }
@@ -295,6 +318,7 @@ public abstract class BaseDragon extends Mob {
         for (DragonPart part : parts) {
             part.updatePosition();
         }
+        pushFromParts();
     }
 
     private void tickAnimation() {

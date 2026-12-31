@@ -9,6 +9,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -31,6 +34,7 @@ import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.selector.options.EntitySelectorOptions;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.profiling.InactiveProfiler;
@@ -44,8 +48,10 @@ import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.sensing.SensorType;
 import net.minecraft.world.entity.schedule.Activity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
@@ -185,9 +191,6 @@ class BrainCommandsTest {
 
         @Override
         public void travel(Vec3 movement) {}
-
-        @Override
-        protected void pushEntities() {}
     }
 
     @BeforeAll
@@ -200,6 +203,7 @@ class BrainCommandsTest {
     private static ServerLevel serverLevel() {
         var level = mock(ServerLevel.class);
         when(level.getRandom()).thenReturn(RandomSource.create(1));
+        when(level.getScoreboard()).thenReturn(mock(ServerScoreboard.class));
         when(level.dimensionType()).thenReturn(mock(DimensionType.class));
         when(level.getBlockState(any())).thenReturn(Blocks.AIR.defaultBlockState());
         when(level.getFluidState(any())).thenReturn(Blocks.AIR.defaultBlockState().getFluidState());
@@ -284,6 +288,39 @@ class BrainCommandsTest {
         dragon.tick();
         assertNull(dragon.animation().frame(1));
         assertEquals(-0.5F, dragon.animation().headPitch());
+    }
+
+    @Test
+    void frozenDragonPushesOnlyOnContactWithHerCurrentPose() {
+        dragon.freeze();
+        dragon.commandPose(DragonStance.SLEEP);
+        var player = mock(Player.class);
+        when(player.isPushable()).thenReturn(true);
+        when(level.getEntities(any(Entity.class), any(AABB.class), any())).thenAnswer(call -> {
+            AABB bounds = call.getArgument(1);
+            Predicate<Entity> filter = call.getArgument(2);
+            return bounds.intersects(player.getBoundingBox()) && filter.test(player) ? List.of(player) : List.of();
+        });
+        AABB clear = new AABB(-3.2, 0, -3.7, -2.6, 1.8, -3.1);
+        assertTrue(dragon.getBoundingBox().intersects(clear));
+        when(player.getBoundingBox()).thenReturn(clear);
+        dragon.tick();
+        verify(player, never()).push(any(Entity.class));
+
+        var head = dragon.getParts()[0];
+        when(player.getBoundingBox()).thenReturn(head.getBoundingBox());
+        dragon.tick();
+        verify(player).push(head);
+        dragon.commandPose(DragonStance.FLY);
+        dragon.tick();
+        verify(player).push(any(Entity.class));
+
+        var neck = dragon.getParts()[1];
+        AABB overlap = head.getBoundingBox().intersect(neck.getBoundingBox());
+        assertTrue(overlap.getSize() > 0);
+        when(player.getBoundingBox()).thenReturn(overlap);
+        dragon.tick();
+        verify(player, times(2)).push(any(Entity.class));
     }
 
     @Test
