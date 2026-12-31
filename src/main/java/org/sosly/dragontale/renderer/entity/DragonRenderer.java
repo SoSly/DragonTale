@@ -29,7 +29,7 @@ public final class DragonRenderer extends EntityRenderer<BaseDragon> {
     @Override
     public void render(BaseDragon dragon, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
         DragonAnimation animation = dragon.animation();
-        float frame = dragon.isDeadOrDying() ? 1 : partialTick;
+        float frame = dragon.isDeadOrDying() || dragon.isHoldingPose() ? 1 : partialTick;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-animation.yaw(7, frame)));
         pose.mulPose(Axis.XP.rotationDegrees(animation.pitch(frame)));

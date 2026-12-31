@@ -20,6 +20,31 @@ class DragonAnimationTest {
     }
 
     @Test
+    void frozenPoseMovesWithTeleportWithoutAdvancingFlightHistory() {
+        DragonAnimation animation = new DragonAnimation();
+        for (int i = 0; i < 32; i++) {
+            animation.tick(140 + i, 80 + i, Vec3.ZERO, 1, -0.4F, 0.5F);
+        }
+        float flap = animation.flap();
+        float pitch = animation.pitch(1);
+        Vec3 tail = DragonHitbox.TAIL_TIP.offset(animation);
+        for (int i = 0; i < 100; i++) {
+            animation.holdPose(-179, 200, 0, 0, 0);
+        }
+        assertEquals(flap, animation.flap());
+        assertEquals(flap, animation.previousFlap());
+        assertEquals(-0.4F, animation.headPitch());
+        assertEquals(0.5F, animation.jawOpening());
+        assertEquals(pitch, animation.pitch(1));
+        assertEquals(200, animation.height(0, 1));
+        assertEquals(0, tail.yRot((float) Math.toRadians(-10)).distanceTo(DragonHitbox.TAIL_TIP.offset(animation)), 0.002);
+        animation.tick(-179, 200, Vec3.ZERO, 0, 0, 0);
+        assertEquals(flap, animation.previousFlap());
+        assertEquals(flap + 0.2F, animation.flap());
+        assertEquals(200, animation.height(1, 1));
+    }
+
+    @Test
     void noAiHoldsTheVanillaWingPoseUntilResumed() {
         DragonAnimation animation = new DragonAnimation();
         animation.tick(0, 100, Vec3.ZERO, 0, 0, 0);

@@ -31,6 +31,22 @@ public final class DragonAnimation {
         flap += Mth.lerp(perch, rate, 0.1F);
     }
 
+    void holdPose(float yaw, double height, float perch, float headPitch, float jawOpening) {
+        if (cursor < 0) {
+            tick(yaw, height, Vec3.ZERO, perch, headPitch, jawOpening);
+        }
+        freeze();
+        float turn = Mth.wrapDegrees(yaw - rotation[cursor]);
+        double rise = height - elevation[cursor];
+        if (turn == 0 && rise == 0) {
+            return;
+        }
+        for (int i = 0; i < HISTORY; i++) {
+            rotation[i] += turn;
+            elevation[i] += rise;
+        }
+    }
+
     void holdWings() {
         flap = 0.5F;
         previousFlap = flap;

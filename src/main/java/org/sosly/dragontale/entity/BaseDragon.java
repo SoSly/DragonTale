@@ -15,9 +15,11 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.behavior.Behavior;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.DragonTale;
 
 public abstract class BaseDragon extends Mob {
@@ -26,6 +28,8 @@ public abstract class BaseDragon extends Mob {
     private static final EntityDataAccessor<Float> PERCH = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> HEAD = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> JAW = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> HOLDING_POSE = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.BOOLEAN);
+    private boolean frozen;
     private final DragonAnimation animation = new DragonAnimation();
     private final DragonPart[] parts = Arrays.stream(DragonHitbox.values())
         .map(hitbox -> new DragonPart(this, hitbox)).toArray(DragonPart[]::new);
@@ -63,8 +67,75 @@ public abstract class BaseDragon extends Mob {
 
     @Override
     protected void customServerAiStep() {
-        getBrain().tick((ServerLevel) level(), this);
+        if (!frozen) {
+            getBrain().tick((ServerLevel) level(), this);
+        }
         super.customServerAiStep();
+    }
+
+    public final boolean isFrozen() {
+        return frozen;
+    }
+
+    public final boolean freeze() {
+        if (frozen || !isAlive() || !(level() instanceof ServerLevel server)) {
+            return false;
+        }
+        getBrain().stopAll(server, this);
+        frozen = true;
+        holdPose();
+        return true;
+    }
+
+    public final boolean unfreeze() {
+        if (!frozen) {
+            return false;
+        }
+        frozen = false;
+        entityData.set(HOLDING_POSE, false);
+        return true;
+    }
+
+    public final boolean isHoldingPose() {
+        return entityData.get(HOLDING_POSE);
+    }
+
+    private void holdPose() {
+        getNavigation().stop();
+        setDeltaMovement(Vec3.ZERO);
+        setJumping(false);
+        xxa = 0;
+        yya = 0;
+        zza = 0;
+        entityData.set(HOLDING_POSE, true);
+    }
+
+    @Override
+    public boolean isEffectiveAi() {
+        return !isHoldingPose() && super.isEffectiveAi();
+    }
+
+    @Override
+    public void aiStep() {
+        if (frozen && !isDeadOrDying()) {
+            tickCommandedBehaviors((ServerLevel) level());
+        }
+        super.aiStep();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void tickCommandedBehaviors(ServerLevel server) {
+        // Freeze stopped every behavior. Only explicit starts can run without Brain.tick().
+        boolean executing = false;
+        for (var behavior : getBrain().getRunningBehaviors()) {
+            behavior.tickOrStop(server, this, server.getGameTime());
+            executing |= behavior.getStatus() == Behavior.Status.RUNNING;
+        }
+        if (!executing) {
+            holdPose();
+            return;
+        }
+        entityData.set(HOLDING_POSE, false);
     }
 
     public final boolean mayChangeBlocks() {
@@ -113,7 +184,7 @@ public abstract class BaseDragon extends Mob {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(PERCH, 0F).define(HEAD, 0F).define(JAW, 0F);
+        builder.define(PERCH, 0F).define(HEAD, 0F).define(JAW, 0F).define(HOLDING_POSE, false);
     }
 
     public ResourceLocation getSkin() {
@@ -140,9 +211,13 @@ public abstract class BaseDragon extends Mob {
             animation.freeze();
             return;
         }
-        animation.tick(getYRot(), getY(), getDeltaMovement(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
-        if (isNoAi()) {
-            animation.holdWings();
+        if (isHoldingPose()) {
+            animation.holdPose(getYRot(), getY(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
+        } else {
+            animation.tick(getYRot(), getY(), getDeltaMovement(), entityData.get(PERCH), entityData.get(HEAD), entityData.get(JAW));
+            if (isNoAi()) {
+                animation.holdWings();
+            }
         }
         for (DragonPart part : parts) {
             part.updatePosition();
