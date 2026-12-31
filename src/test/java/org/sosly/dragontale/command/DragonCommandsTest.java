@@ -35,7 +35,7 @@ class DragonCommandsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"freeze", "unfreeze", "memory", "sense", "do"})
+    @ValueSource(strings = {"freeze", "unfreeze", "memory", "sense", "do", "pose"})
     void onlyOperatorsCanSelectMultipleTargets(String action) {
         String command = "dragontale " + action + " @e";
         assertTrue(dispatcher.parse(command, operator.withPermission(1)).getReader().canRead());

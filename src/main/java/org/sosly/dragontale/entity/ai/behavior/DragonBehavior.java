@@ -9,6 +9,7 @@ import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.DragonPose;
 
 public abstract class DragonBehavior<T> extends Behavior<BaseDragon> {
     private T commandInput;
@@ -17,19 +18,16 @@ public abstract class DragonBehavior<T> extends Behavior<BaseDragon> {
         super(conditions, duration);
     }
 
-    @SuppressWarnings("deprecation")
     public final void startCommanded(BaseDragon dragon, T input) {
         Objects.requireNonNull(input);
         ServerLevel level = (ServerLevel) dragon.level();
-        long time = level.getGameTime();
-        for (var running : dragon.getBrain().getRunningBehaviors()) {
-            if (conflicts(running)) {
-                running.doStop(level, dragon, time);
-            }
+        dragon.stopConflictingBehaviors(this::conflicts);
+        if (conflictsWithPose(dragon)) {
+            dragon.clearCommandedPose();
         }
         commandInput = input;
         try {
-            tryStart(level, dragon, time);
+            tryStart(level, dragon, level.getGameTime());
         } finally {
             commandInput = null;
         }
@@ -46,7 +44,16 @@ public abstract class DragonBehavior<T> extends Behavior<BaseDragon> {
         if (commandInput != null) {
             return true;
         }
-        return canStart(level, dragon) && dragon.getBrain().getRunningBehaviors().stream().noneMatch(this::conflicts);
+        return !conflictsWithPose(dragon) && canStart(level, dragon)
+            && dragon.getBrain().getRunningBehaviors().stream().noneMatch(this::conflicts);
+    }
+
+    private boolean conflictsWithPose(BaseDragon dragon) {
+        return dragon.commandedPose().filter(this::conflictsWith).isPresent();
+    }
+
+    public boolean conflictsWith(DragonPose pose) {
+        return false;
     }
 
     protected boolean canStart(ServerLevel level, BaseDragon dragon) {

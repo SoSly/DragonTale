@@ -28,6 +28,7 @@ public final class DragonCommands {
             .then(brain.memory.build())
             .then(Commands.literal("sense").then(brain.sensors))
             .then(Commands.literal("do").then(brain.behaviors))
+            .then(Commands.literal("pose").then(brain.poses))
             .then(Commands.literal("status")
                 .executes(context -> {
                     DragonStatusMonitor.dismiss(context.getSource().getPlayerOrException());

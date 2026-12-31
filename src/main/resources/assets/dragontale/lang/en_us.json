@@ -8,6 +8,7 @@
   "commands.dragontale.sense.empty": "%s: Nothing detected",
   "commands.dragontale.do.missing": "Missing input: %s",
   "commands.dragontale.do.started": "Started %s",
+  "commands.dragontale.pose.applied": "Applied pose: %s",
   "commands.dragontale.freeze": "Dragons frozen: %s",
   "commands.dragontale.unfreeze": "Dragons unfrozen: %s",
   "commands.dragontale.status.not_dragon": "Target is not a dragon",

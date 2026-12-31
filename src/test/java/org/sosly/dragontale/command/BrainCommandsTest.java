@@ -44,13 +44,16 @@ import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.sensing.SensorType;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.DragonPose;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
+import org.sosly.dragontale.entity.ai.behavior.TestAnimations;
 import org.sosly.dragontale.entity.ai.sensing.DragonSensor;
 
 class BrainCommandsTest {
@@ -65,6 +68,20 @@ class BrainCommandsTest {
     private final Move move = new Move();
     private final Hold hold = new Hold();
     private final Watch watch = new Watch();
+    private final DragonPose raised = new HeadPose(-0.5F);
+    private final DragonPose lowered = new HeadPose(0.5F);
+
+    private record HeadPose(float pitch) implements DragonPose {
+        @Override
+        public void apply(BaseDragon dragon) {
+            dragon.setHeadPose(pitch, 0);
+        }
+
+        @Override
+        public void release(BaseDragon dragon) {
+            dragon.setHeadPose(0, 0);
+        }
+    }
 
     private abstract static class Probe extends DragonBehavior<Boolean> {
         int ticks;
@@ -99,6 +116,11 @@ class BrainCommandsTest {
 
     private static final class Hold extends Probe {
         @Override
+        public boolean conflictsWith(DragonPose pose) {
+            return pose instanceof HeadPose;
+        }
+
+        @Override
         protected boolean conflictsWith(BehaviorControl<? super BaseDragon> other) {
             return other instanceof Move;
         }
@@ -107,6 +129,11 @@ class BrainCommandsTest {
     private static final class Watch extends Probe {}
 
     private static final class Move extends Probe {
+        @Override
+        public boolean conflictsWith(DragonPose pose) {
+            return pose instanceof HeadPose;
+        }
+
         @Override
         protected boolean canStart(ServerLevel level, BaseDragon dragon) {
             return false;
@@ -171,7 +198,9 @@ class BrainCommandsTest {
     private static ServerLevel serverLevel() {
         var level = mock(ServerLevel.class);
         when(level.getRandom()).thenReturn(RandomSource.create(1));
+        when(level.dimensionType()).thenReturn(mock(DimensionType.class));
         when(level.getBlockState(any())).thenReturn(Blocks.AIR.defaultBlockState());
+        when(level.getFluidState(any())).thenReturn(Blocks.AIR.defaultBlockState().getFluidState());
         when(level.getProfiler()).thenReturn(InactiveProfiler.INSTANCE);
         when(level.getProfilerSupplier()).thenReturn(level::getProfiler);
         return level;
@@ -190,6 +219,8 @@ class BrainCommandsTest {
                 .executes(BehaviorCommand.start(Move.class, (context, target) -> BoolArgumentType.getBool(context, "fast")))));
         commands.behaviors.then(Commands.literal("hold").executes(BehaviorCommand.start(Hold.class, (context, target) -> true)));
         commands.behaviors.then(Commands.literal("watch").executes(BehaviorCommand.start(Watch.class, (context, target) -> true)));
+        commands.pose("raised", raised);
+        commands.pose("lowered", lowered);
         commands.sensor("probe", FixtureSensor.TYPE);
         commands.memory.register("slept", MemoryModuleType.LAST_SLEPT, LongArgumentType.longArg(0), LongArgumentType::getLong);
         commands.memory.register("panic", MemoryModuleType.IS_PANICKING, BoolArgumentType.bool(), BoolArgumentType::getBool);
@@ -210,6 +241,9 @@ class BrainCommandsTest {
             matches.addAll(List.of(dragon, dragon.getParts()[0], other));
             return null;
         }).when(level).getEntities(any(), any(), any(), any(), anyInt());
+        assertEquals(2, execute("pose @e[distance=..10] raised"));
+        assertEquals(raised, dragon.commandedPose().orElseThrow());
+        assertEquals(raised, other.commandedPose().orElseThrow());
         assertEquals(2, execute("memory @e[distance=..10] set slept 1"));
         assertTrue(other.getBrain().hasMemoryValue(MemoryModuleType.LAST_SLEPT));
         assertTrue(brain.hasMemoryValue(MemoryModuleType.LAST_SLEPT));
@@ -218,7 +252,97 @@ class BrainCommandsTest {
         assertEquals(1, execute("do @e[distance=..10] move"));
         assertEquals(Behavior.Status.STOPPED, move.getStatus());
         assertEquals(Behavior.Status.RUNNING, otherMove.getStatus());
+        assertEquals(raised, dragon.commandedPose().orElseThrow());
+        assertTrue(other.commandedPose().isEmpty());
         assertTrue(other.isFrozen());
+    }
+
+    @Test
+    void poseInterruptsOnlyConflictsAndBlocksAutonomousRestarts() throws CommandSyntaxException {
+        assertEquals(List.of("lowered", "raised"), suggestions("pose @s "));
+        execute("memory @s set bed 1 2 3");
+        execute("do @s hold");
+        execute("do @s watch");
+        assertEquals(1, execute("pose @s raised"));
+        verifyFeedback(Component.translatable("commands.dragontale.pose.applied", "raised"));
+        assertEquals(1, hold.stops);
+        dragon.tickBrain();
+        assertEquals(Behavior.Status.STOPPED, hold.getStatus());
+        assertEquals(1, watch.ticks);
+        assertEquals(0, watch.stops);
+    }
+
+    @Test
+    void onlySuccessfulConflictingCommandsReplaceThePose() throws CommandSyntaxException {
+        execute("pose @s raised");
+        execute("pose @s lowered");
+        assertEquals(lowered, dragon.commandedPose().orElseThrow());
+        assertThrows(CommandSyntaxException.class, () -> execute("pose @s unknown"));
+        assertThrows(CommandSyntaxException.class, () -> execute("do @s move"));
+        execute("do @s watch");
+        assertEquals(lowered, dragon.commandedPose().orElseThrow());
+        execute("do @s move true");
+        assertTrue(dragon.commandedPose().isEmpty());
+        assertEquals(Behavior.Status.RUNNING, move.getStatus());
+        assertEquals(Behavior.Status.RUNNING, watch.getStatus());
+    }
+
+    @Test
+    void poseAnimatesWithoutResumingFrozenMovementOrBrain() throws CommandSyntaxException {
+        dragon.freeze();
+        execute("pose @s raised");
+        dragon.tick();
+        assertEquals(-0.5F, dragon.animation().headPitch());
+        float flap = dragon.animation().flap();
+        dragon.tick();
+        assertTrue(dragon.animation().flap() > flap);
+        assertTrue(dragon.isFrozen());
+        assertFalse(dragon.isEffectiveAi());
+        assertFalse(brain.hasMemoryValue(MemoryModuleType.IS_PANICKING));
+        execute("pose @s lowered");
+        dragon.tick();
+        assertEquals(0.5F, dragon.animation().headPitch());
+        execute("do @s move true");
+        dragon.tick();
+        assertEquals(0, dragon.animation().headPitch());
+        dragon.tick();
+        assertTrue(dragon.isHoldingPose());
+        assertTrue(dragon.isFrozen());
+    }
+
+    @Test
+    void compatibleBehaviorCanFinishWithoutStoppingAFrozenDragonsPose() throws CommandSyntaxException {
+        dragon.freeze();
+        execute("do @s hold");
+        execute("do @s watch");
+        execute("pose @s raised");
+        assertEquals(1, hold.stops);
+        dragon.tick();
+        assertEquals(1, watch.ticks);
+        dragon.tick();
+        assertEquals(1, watch.stops);
+        assertFalse(dragon.isEffectiveAi());
+        assertFalse(dragon.isHoldingPose());
+        assertTrue(dragon.isFrozen());
+        assertEquals(-0.5F, dragon.animation().headPitch());
+    }
+
+    @Test
+    void developmentAnimationCycleYieldsToTheCommandedPose() throws CommandSyntaxException {
+        var cycle = new TestAnimations();
+        brain.addActivity(Activity.IDLE, 3, ImmutableList.of(cycle));
+        dragon.tickCount = 99;
+        dragon.tick();
+        assertEquals(Behavior.Status.RUNNING, cycle.getStatus());
+        assertEquals(0.6F, dragon.animation().jawOpening());
+        execute("pose @s lowered");
+        dragon.tick();
+        assertEquals(Behavior.Status.STOPPED, cycle.getStatus());
+        assertEquals(0.5F, dragon.animation().headPitch());
+        assertEquals(0, dragon.animation().jawOpening());
+        execute("do @s move true");
+        dragon.tickBrain();
+        assertEquals(Behavior.Status.RUNNING, cycle.getStatus());
     }
 
     @Test

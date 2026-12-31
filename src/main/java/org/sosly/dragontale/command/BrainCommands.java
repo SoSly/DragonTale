@@ -14,6 +14,7 @@ import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.sensing.SensorType;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.DragonPose;
 import org.sosly.dragontale.entity.ai.sensing.DragonSensor;
 import org.sosly.dragontale.mixin.BrainAccessor;
 
@@ -23,6 +24,14 @@ final class BrainCommands {
     final MemoryCommands memory = new MemoryCommands();
     final RequiredArgumentBuilder<CommandSourceStack, EntitySelector> sensors = Commands.argument("targets", EntityArgument.entities());
     final RequiredArgumentBuilder<CommandSourceStack, EntitySelector> behaviors = Commands.argument("targets", EntityArgument.entities());
+    final RequiredArgumentBuilder<CommandSourceStack, EntitySelector> poses = Commands.argument("targets", EntityArgument.entities());
+
+    void pose(String name, DragonPose pose) {
+        poses.then(Commands.literal(name).executes(each((context, dragon) -> {
+            dragon.commandPose(pose);
+            return Component.translatable("commands.dragontale.pose.applied", name);
+        })));
+    }
 
     void sensor(String name, SensorType<? extends DragonSensor> type) {
         sensors.then(Commands.literal(name).executes(each((context, dragon) -> {

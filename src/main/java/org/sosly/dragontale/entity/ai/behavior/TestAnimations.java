@@ -1,16 +1,31 @@
 package org.sosly.dragontale.entity.ai.behavior;
 
 import java.util.Map;
+import java.util.Optional;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.ai.behavior.Behavior;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.DragonPose;
 
-public final class TestAnimations extends Behavior<BaseDragon> {
+public final class TestAnimations extends DragonBehavior<Void> {
     private static final int CYCLE = 200;
 
     public TestAnimations() {
         super(Map.of(), CYCLE);
+    }
+
+    @Override
+    public boolean conflictsWith(DragonPose pose) {
+        return true;
+    }
+
+    @Override
+    protected void start(ServerLevel level, BaseDragon dragon, long time, Optional<Void> input) {}
+
+    @Override
+    protected void stop(ServerLevel level, BaseDragon dragon, long time) {
+        dragon.setPerchProgress(0);
+        dragon.setHeadPose(0, 0);
     }
 
     @Override

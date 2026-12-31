@@ -3,6 +3,8 @@ package org.sosly.dragontale.entity;
 import com.mojang.serialization.Dynamic;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -16,11 +18,13 @@ import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.behavior.Behavior;
+import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.DragonTale;
+import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
 
 public abstract class BaseDragon extends Mob {
     private static final ResourceLocation CHERRY_BLOSSOM = ResourceLocation.fromNamespaceAndPath(
@@ -30,6 +34,8 @@ public abstract class BaseDragon extends Mob {
     private static final EntityDataAccessor<Float> JAW = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> HOLDING_POSE = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.BOOLEAN);
     private boolean frozen;
+    private boolean holdingStill;
+    private DragonPose commandedPose;
     private final DragonAnimation animation = new DragonAnimation();
     private final DragonPart[] parts = Arrays.stream(DragonHitbox.values())
         .map(hitbox -> new DragonPart(this, hitbox)).toArray(DragonPart[]::new);
@@ -82,8 +88,9 @@ public abstract class BaseDragon extends Mob {
             return false;
         }
         getBrain().stopAll(server, this);
+        clearCommandedPose();
         frozen = true;
-        holdPose();
+        holdStill();
         return true;
     }
 
@@ -92,7 +99,7 @@ public abstract class BaseDragon extends Mob {
             return false;
         }
         frozen = false;
-        entityData.set(HOLDING_POSE, false);
+        resumeMotion();
         return true;
     }
 
@@ -100,19 +107,54 @@ public abstract class BaseDragon extends Mob {
         return entityData.get(HOLDING_POSE);
     }
 
-    private void holdPose() {
+    public final Optional<DragonPose> commandedPose() {
+        return Optional.ofNullable(commandedPose);
+    }
+
+    public final void commandPose(DragonPose pose) {
+        stopConflictingBehaviors(running -> running instanceof DragonBehavior<?> behavior && behavior.conflictsWith(pose));
+        clearCommandedPose();
+        commandedPose = pose;
+        pose.apply(this);
+        entityData.set(HOLDING_POSE, false);
+    }
+
+    public final void clearCommandedPose() {
+        if (commandedPose != null) {
+            commandedPose.release(this);
+            commandedPose = null;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    public final void stopConflictingBehaviors(Predicate<BehaviorControl<? super BaseDragon>> conflicts) {
+        ServerLevel server = (ServerLevel) level();
+        for (var running : getBrain().getRunningBehaviors()) {
+            if (conflicts.test(running)) {
+                running.doStop(server, this, server.getGameTime());
+            }
+        }
+    }
+
+    private void holdStill() {
         getNavigation().stop();
         setDeltaMovement(Vec3.ZERO);
         setJumping(false);
         xxa = 0;
         yya = 0;
         zza = 0;
-        entityData.set(HOLDING_POSE, true);
+        holdingStill = true;
+        entityData.set(HOLDING_POSE, commandedPose == null);
+    }
+
+    private void resumeMotion() {
+        holdingStill = false;
+        entityData.set(HOLDING_POSE, false);
     }
 
     @Override
     public boolean isEffectiveAi() {
-        return !isHoldingPose() && super.isEffectiveAi();
+        return !holdingStill && super.isEffectiveAi();
     }
 
     @Override
@@ -132,10 +174,10 @@ public abstract class BaseDragon extends Mob {
             executing |= behavior.getStatus() == Behavior.Status.RUNNING;
         }
         if (!executing) {
-            holdPose();
+            holdStill();
             return;
         }
-        entityData.set(HOLDING_POSE, false);
+        resumeMotion();
     }
 
     public final boolean mayChangeBlocks() {
