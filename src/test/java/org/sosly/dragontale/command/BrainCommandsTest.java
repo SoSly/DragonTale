@@ -2,6 +2,7 @@ package org.sosly.dragontale.command;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,6 +53,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonPose;
+import org.sosly.dragontale.entity.DragonStance;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
 import org.sosly.dragontale.entity.ai.behavior.TestAnimations;
 import org.sosly.dragontale.entity.ai.sensing.DragonSensor;
@@ -255,6 +257,33 @@ class BrainCommandsTest {
         assertEquals(raised, dragon.commandedPose().orElseThrow());
         assertTrue(other.commandedPose().isEmpty());
         assertTrue(other.isFrozen());
+    }
+
+    @Test
+    void productionPosesReplaceOneAnotherOnActiveAndFrozenDragons() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        var parse = production.parse("dragontale pose @s ", operator);
+        assertEquals(List.of("backwing", "fly", "glide", "hover", "perch", "sleep", "stand"),
+            production.getCompletionSuggestions(parse).join().getList().stream().map(Suggestion::getText).toList());
+        for (int pass = 0; pass < 2; pass++) {
+            for (DragonStance stance : DragonStance.values()) {
+                assertEquals(1, production.execute("dragontale pose @s " + stance.commandName(), operator));
+                dragon.tick();
+                dragon.tick();
+                assertEquals(stance, dragon.commandedPose().orElseThrow());
+                assertEquals(stance, dragon.animation().frame(0.5F).stance());
+                assertEquals(pass == 1, dragon.isFrozen());
+                assertFalse(dragon.isHoldingPose());
+            }
+            if (pass == 0) {
+                assertTrue(dragon.freeze());
+            }
+        }
+        execute("pose @s raised");
+        dragon.tick();
+        assertNull(dragon.animation().frame(1));
+        assertEquals(-0.5F, dragon.animation().headPitch());
     }
 
     @Test

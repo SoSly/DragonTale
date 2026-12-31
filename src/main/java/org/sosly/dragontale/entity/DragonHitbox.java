@@ -24,6 +24,10 @@ public enum DragonHitbox {
 
     Vec3 offset(DragonAnimation animation) {
         float yaw = animation.yaw(0, 1) * Mth.DEG_TO_RAD;
+        DragonFrame frame = animation.frame(1);
+        if (frame != null) {
+            return posedOffset(frame).yRot(-yaw);
+        }
         float pitch = animation.pitch(1) * Mth.DEG_TO_RAD;
         return switch (this) {
             case BODY -> new Vec3(0, 0, -0.5).yRot(-yaw);
@@ -37,6 +41,28 @@ public enum DragonHitbox {
             case TAIL_MIDDLE -> tail(animation, pitch, yaw, 1);
             case TAIL_TIP -> tail(animation, pitch, yaw, 2);
         };
+    }
+
+    private Vec3 posedOffset(DragonFrame frame) {
+        Vec3 center = switch (this) {
+            case BODY -> frame.worldOffset(0, 16, 24);
+            case LEFT_WING, RIGHT_WING -> {
+                var wing = frame.wing();
+                float reach = 52 * Mth.cos(wing.sweep());
+                float span = 12 + reach * Mth.cos(wing.roll());
+                yield frame.worldOffset(this == LEFT_WING ? -span : span, 5 + reach * Mth.sin(wing.roll()), 2 - 52 * Mth.sin(wing.sweep()));
+            }
+            case HEAD -> center(frame, frame.head());
+            case NECK -> center(frame, frame.neck(3));
+            case TAIL_BASE -> center(frame, frame.tail(3));
+            case TAIL_MIDDLE -> center(frame, frame.tail(6));
+            case TAIL_TIP -> center(frame, frame.tail(10));
+        };
+        return center.subtract(0, dimensions.height() / 2, 0);
+    }
+
+    private static Vec3 center(DragonFrame frame, DragonFrame.Joint joint) {
+        return frame.worldOffset(joint.x(), joint.y(), joint.z());
     }
 
     private static Vec3 tail(DragonAnimation animation, float pitch, float yaw, int segment) {

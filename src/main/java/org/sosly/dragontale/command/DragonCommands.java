@@ -11,6 +11,7 @@ import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.DragonStance;
 
 public final class DragonCommands {
     private static final SimpleCommandExceptionType NOT_DRAGON = new SimpleCommandExceptionType(
@@ -19,7 +20,11 @@ public final class DragonCommands {
     private DragonCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        register(dispatcher, new BrainCommands());
+        var brain = new BrainCommands();
+        for (DragonStance stance : DragonStance.values()) {
+            brain.pose(stance.commandName(), stance);
+        }
+        register(dispatcher, brain);
     }
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher, BrainCommands brain) {

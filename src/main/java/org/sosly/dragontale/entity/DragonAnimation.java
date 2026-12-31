@@ -14,6 +14,8 @@ public final class DragonAnimation {
     private float perch;
     private float headPitch;
     private float jawOpening;
+    private DragonFrame frame;
+    private long stanceTicks;
 
     void tick(float yaw, double height, Vec3 velocity, float perch, float headPitch, float jawOpening) {
         if (cursor < 0) {
@@ -29,6 +31,18 @@ public final class DragonAnimation {
         previousFlap = flap;
         float rate = (float) (0.2 * Math.pow(2, velocity.y) / (1 + 10 * velocity.horizontalDistance()));
         flap += Mth.lerp(perch, rate, 0.1F);
+    }
+
+    void tickStance(DragonStance stance, long elapsed) {
+        stanceTicks = Math.max(1, elapsed);
+        frame = stance == null ? null : new DragonFrame(stance, stanceTicks);
+    }
+
+    public DragonFrame frame(float partialTick) {
+        if (frame == null || partialTick == 1) {
+            return frame;
+        }
+        return new DragonFrame(frame.stance(), stanceTicks - 1 + partialTick);
     }
 
     void holdPose(float yaw, double height, float perch, float headPitch, float jawOpening) {
