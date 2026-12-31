@@ -3,7 +3,7 @@ package org.sosly.dragontale.entity;
 import java.util.Locale;
 
 public enum DragonStance implements DragonPose {
-    STAND, SLEEP, HOVER, GLIDE, FLY, PERCH, BACKWING;
+    STAND, SLEEP, HOVER, GLIDE, FLY, PERCH, BACKWING, SIT;
 
     private static final DragonStance[] STANCES = values();
 

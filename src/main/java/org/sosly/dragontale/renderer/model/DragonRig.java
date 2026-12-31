@@ -21,6 +21,8 @@ public final class DragonRig {
     }
 
     public void render(DragonFrame frame, PoseStack pose, VertexConsumer vertices, int light, int overlay) {
+        body.y = body.getInitialPose().y - frame.chestRise();
+        body.yScale = 1 + frame.chestRise() / 24;
         body.render(pose, vertices, light, overlay);
         for (int i = 0; i < DragonFrame.NECK_SEGMENTS; i++) {
             place(spine, frame.neck(i));

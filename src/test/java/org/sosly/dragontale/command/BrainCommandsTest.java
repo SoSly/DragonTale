@@ -264,7 +264,7 @@ class BrainCommandsTest {
         var production = new CommandDispatcher<CommandSourceStack>();
         DragonCommands.register(production);
         var parse = production.parse("dragontale pose @s ", operator);
-        assertEquals(List.of("backwing", "fly", "glide", "hover", "perch", "sleep", "stand"),
+        assertEquals(List.of("backwing", "fly", "glide", "hover", "perch", "sit", "sleep", "stand"),
             production.getCompletionSuggestions(parse).join().getList().stream().map(Suggestion::getText).toList());
         for (int pass = 0; pass < 2; pass++) {
             for (DragonStance stance : DragonStance.values()) {

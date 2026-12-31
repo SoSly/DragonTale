@@ -8,7 +8,9 @@ public final class DragonFrame {
     public static final int NECK_SEGMENTS = 5;
     public static final int TAIL_SEGMENTS = 12;
     private static final float[] SLEEP_NECK = {0.28F, 0.94F, 1.56F, 2.18F, 2.76F};
-    private static final float[] SLEEP_TAIL = {0.2F, 0.72F, 1.21F, 1.69F, 2.12F, 2.52F, 2.86F, 3.06F, 3.16F, 3.25F, 3.45F, 3.8F};
+    private static final float[] CURLED_TAIL = {0.35F, 0.92F, 1.44F, 1.97F, 2.38F, 2.76F, 3.01F, 3.2F, 3.38F, 3.65F, 3.91F, 4.45F};
+    private static final float[] SLEEP_DROP = {0.32F, 0.27F, 0.21F, 0.13F, 0.07F};
+    private static final float[] SLEEP_LIFT = {1, 3, 4, 3};
     private final DragonStance stance;
     private final float time;
     private final float beat;
@@ -33,12 +35,17 @@ public final class DragonFrame {
     }
 
     public boolean eyesClosed() {
-        return stance == DragonStance.SLEEP || stance == DragonStance.STAND && time % 107 >= 103;
+        return stance == DragonStance.SLEEP || (stance == DragonStance.STAND || stance == DragonStance.SIT) && time % 107 >= 103;
+    }
+
+    public float chestRise() {
+        return stance == DragonStance.SIT ? 0.65F * Mth.sin(time * 0.095F) : 0;
     }
 
     public float height() {
         return switch (stance) {
             case STAND -> 47 + 0.55F * Mth.sin(time * 0.095F);
+            case SIT -> 47 + 4 * Mth.cos(pitch()) - 22 * Mth.sin(pitch());
             case SLEEP -> 17 + 1.45F * Mth.sin(time * 0.052F);
             case PERCH -> 48;
             case GLIDE -> 40;
@@ -48,6 +55,7 @@ public final class DragonFrame {
 
     public float pitch() {
         return switch (stance) {
+            case SIT -> 0.83F;
             case HOVER -> 0.23F;
             case BACKWING -> 0.83F + 0.06F * Mth.cos(beat);
             case GLIDE -> -0.045F;
@@ -61,7 +69,7 @@ public final class DragonFrame {
         float lift = Mth.sin(beat);
         float recovery = Mth.cos(beat);
         return switch (stance) {
-            case STAND, SLEEP -> new Wing(-Mth.HALF_PI, -1.39F, -0.24F, 2.94F, 0.32F);
+            case STAND, SIT, SLEEP -> new Wing(-Mth.HALF_PI, -1.39F, -0.24F, 2.94F, 0.32F);
             case GLIDE -> new Wing(0.05F, -0.12F, -0.08F, 0.08F + 0.065F * Mth.sin(time * 0.12F), 1);
             case BACKWING -> new Wing(0.55F - 0.3F * recovery, 0.3F - 0.66F * recovery,
                 -0.4F - 0.65F * lift, 0.45F + 0.55F * recovery, 1);
@@ -97,6 +105,13 @@ public final class DragonFrame {
         return switch (stance) {
             case STAND, PERCH -> Leg.planted(front, height(), front ? -4 : 5);
             case SLEEP -> Leg.planted(front, height(), front ? -6 : 4);
+            case SIT -> {
+                if (front) {
+                    yield new Leg(pitch(), 0, 0);
+                }
+                var planted = Leg.planted(false, height() - 18 * Mth.sin(pitch()), 4);
+                yield new Leg(planted.upper() + pitch(), planted.knee(), planted.ankle());
+            }
             case HOVER -> front ? new Leg(0.48F, -0.51F, 0.65F) : new Leg(-0.17F, 0.83F, 0.37F);
             case BACKWING -> front ? new Leg(1.1F, -1.28F, 0.34F) : new Leg(-0.22F, 0.83F, -0.44F);
             case GLIDE, FLY -> front ? new Leg(1.48F, -2.77F, 1.49F) : new Leg(1.15F, 0.59F, 0.77F);
@@ -126,6 +141,7 @@ public final class DragonFrame {
         for (int i = 0; i < neck.length; i++) {
             float slope = switch (stance) {
                 case STAND, PERCH -> -0.32F - 0.51F * Mth.sin(i * 0.74F);
+                case SIT -> 0.06F + 0.14F * i - 0.02F * chestRise();
                 case SLEEP -> (float) Math.asin((height() - 12) / 50);
                 case HOVER -> 0.08F;
                 case BACKWING -> 0.18F + 0.12F * i;
@@ -136,6 +152,7 @@ public final class DragonFrame {
         }
         float nod = switch (stance) {
             case STAND, PERCH -> 0.12F;
+            case SIT -> pitch() + 0.1F;
             case HOVER, BACKWING, GLIDE -> pitch();
             default -> 0;
         };
@@ -144,24 +161,52 @@ public final class DragonFrame {
 
     private void bendTail() {
         for (int i = 0; i < tail.length; i++) {
+            float sway = switch (stance) {
+                case SLEEP -> -CURLED_TAIL[i];
+                case SIT -> -CURLED_TAIL[i] + 0.19F * Math.max(0, i - 8) * flick(i);
+                case STAND -> 0.035F * i * flick(i);
+                case HOVER, PERCH -> 0.024F * i * Mth.sin(time * 0.085F - i * 0.21F);
+                case FLY, GLIDE -> 0.008F * i * Mth.sin(time * 0.12F - i * 0.31F);
+                case BACKWING -> 0;
+            };
             float slope = switch (stance) {
-                case SLEEP -> (height() + 1) * Math.max(0, 4 - i) / 100;
+                case SLEEP -> sleepingTailPitch(i);
+                case SIT -> seatedTailPitch(i, sway);
                 case STAND, PERCH -> Math.min(0.55F, (11 - i) * 0.11F);
                 case HOVER -> 0.26F + 0.22F * Mth.sin(i * 0.3F);
                 case BACKWING -> 0.57F - 0.025F * i;
                 case FLY -> 0.12F * Mth.sin(beat - i * 0.48F);
                 case GLIDE -> 0.035F * Mth.sin(time * 0.09F - i * 0.3F);
             };
-            float sway = switch (stance) {
-                case SLEEP -> SLEEP_TAIL[i];
-                case STAND -> 0.035F * i * Mth.sin(Mth.TWO_PI * Mth.clamp((time % 159 - 95 - i) / 52, 0, 1));
-                case HOVER, PERCH -> 0.024F * i * Mth.sin(time * 0.085F - i * 0.21F);
-                case FLY, GLIDE -> 0.008F * i * Mth.sin(time * 0.12F - i * 0.31F);
-                case BACKWING -> 0;
-            };
             float turn = Mth.PI + sway;
             tail[i] = i == 0 ? new Joint(0, 10, 59, slope, turn) : tail[i - 1].next(slope, turn);
         }
+    }
+
+    private float flick(int segment) {
+        return Mth.sin(Mth.TWO_PI * Mth.clamp((time % 159 - 95 - segment) / 52, 0, 1));
+    }
+
+    private float sleepingTailPitch(int segment) {
+        if (segment < SLEEP_DROP.length) {
+            return (float) Math.asin((height() + 1) * SLEEP_DROP[segment] / 10);
+        }
+        if (segment >= 7 && segment < 11) {
+            return (float) -Math.asin(SLEEP_LIFT[segment - 7] / 10);
+        }
+        return 0;
+    }
+
+    private float seatedTailPitch(int segment, float sway) {
+        // Cancel the seated torso's tilt as the tail rounds the hip and lies along the ground.
+        float drop = switch (segment) {
+            case 0 -> 0.38F;
+            case 1 -> 0.2F;
+            default -> 0;
+        };
+        float vertical = Mth.cos(pitch());
+        float forward = Mth.sin(pitch()) * Mth.cos(sway);
+        return (float) (Math.asin(drop / Math.hypot(vertical, forward)) - Math.atan2(forward, vertical));
     }
 
     Vec3 worldOffset(float x, float y, float z) {
