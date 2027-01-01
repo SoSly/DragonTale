@@ -4,6 +4,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
@@ -158,18 +159,24 @@ public final class FlightControl {
 
     public void tick() {
         planner.advance(dragon.level().getGameTime());
-        Vec3 from = dragon.position();
+        AABB from = dragon.getBoundingBox();
         course = currentCourse();
-        FlightStep step = nextStep();
-        move(step);
-        FlightGoal arrival = approach == null ? goal : approach;
-        if (arrival == null || !arrival.reached(from, dragon.position(), step.velocity())) {
+        move(nextStep());
+        if (goal == null || !arrived(from)) {
             return;
         }
         if (goal.arrival() == Arrival.FLY_TO) {
             hover();
         }
         cancel(goal);
+    }
+
+    private boolean arrived(AABB from) {
+        Vec3 velocity = dragon.getDeltaMovement();
+        if (goal.reached(from, dragon.getBoundingBox(), velocity)) {
+            return true;
+        }
+        return approach != null && velocity.lengthSqr() == 0 && approach.contains(dragon.position());
     }
 
     private void hover() {
@@ -217,11 +224,23 @@ public final class FlightControl {
             Vec3 lift = new Vec3(velocity.x, Math.min(0, velocity.y + RECOVERY_LIFT), velocity.z);
             return new FlightStep(lift, yaw, 0, DragonStance.FLY);
         }
-        if (route == RouteState.BLOCKED || new FlightPath(dragon).mustBrake()) {
+        FlightPath path = new FlightPath(dragon);
+        if (route == RouteState.BLOCKED || path.mustBrake()) {
             return brakeForObstacle();
+        }
+        if (goal != null && goal.arrival() == Arrival.FLY_THROUGH && goal.touches(dragon.getBoundingBox())) {
+            return new FlightStep(velocity, yaw, 0, DragonStance.FLY);
         }
         if (brakingForArrival(velocity)) {
             return FlightStep.brake(velocity, yaw);
+        }
+        if (goal != null && goal.arrival() == Arrival.FLY_TO && approach == null && goal.contains(dragon.position())) {
+            // A point just below the belly still needs a descent, not another circuit around a detour.
+            if (path.exclusion(goal.destination()).isPresent()) {
+                approach(path.approach(dragon.position(), goal.destination(), goal.tolerance()));
+            } else {
+                return FlightStep.steer(dragon.position(), velocity, yaw, goal, FlightClearance.sample(dragon, goal));
+            }
         }
         if (route == RouteState.SEARCHING) {
             DragonStance stance = velocity.lengthSqr() == 0 ? DragonStance.HOVER : DragonStance.GLIDE;
@@ -244,14 +263,14 @@ public final class FlightControl {
     }
 
     private boolean brakingForArrival(Vec3 velocity) {
-        if (goal == null || goal.arrival() != Arrival.FLY_TO || approach != null) {
+        if (goal == null || goal.arrival() != Arrival.FLY_TO) {
             return false;
         }
-        if (goal.contains(dragon.position())) {
+        if (goal.touches(dragon.getBoundingBox())) {
             return true;
         }
         boolean diverted = course != goal || route == RouteState.SEARCHING;
-        return diverted && FlightStep.needsArrivalBrake(dragon.position(), velocity, goal);
+        return approach == null && diverted && FlightStep.needsArrivalBrake(dragon.position(), velocity, goal);
     }
 
     public boolean needsDepartureHeading(Vec3 waypoint) {

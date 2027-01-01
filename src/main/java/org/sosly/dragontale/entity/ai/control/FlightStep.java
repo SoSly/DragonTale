@@ -24,7 +24,7 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
 
     static FlightStep steer(Vec3 position, Vec3 velocity, float yaw, FlightGoal goal, FlightClearance space) {
         Vec3 offset = goal.destination().subtract(position);
-        if (goal.arrival() == Arrival.FLY_TO && goal.contains(position)) {
+        if (goal.arrival() == Arrival.FLY_TO && offset.y >= 0 && goal.contains(position)) {
             return brake(velocity, yaw);
         }
 
@@ -65,10 +65,15 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
             speed = Math.min(speed, Math.sqrt(radius * LATERAL_ACCELERATION));
         }
         if (goal.arrival() == Arrival.FLY_TO && alignment >= 0) {
-            double remaining = Math.max(0, offset.length() - goal.tolerance() * 0.5);
+            double remaining = Math.max(0, offset.length() - brakingMargin(goal, offset));
             speed = Math.min(speed, Math.sqrt(2 * BRAKING * remaining));
         }
         return speed;
+    }
+
+    private static double brakingMargin(FlightGoal goal, Vec3 offset) {
+        // The entity origin is the bottom of the hitbox. Stopping above a lower point misses it.
+        return offset.y < 0 && offset.length() <= goal.tolerance() ? 0 : goal.tolerance() / 2;
     }
 
     private static double verticalSpeed(double intended, double y, FlightClearance space, double speed) {
@@ -120,7 +125,7 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
     static boolean needsArrivalBrake(Vec3 position, Vec3 velocity, FlightGoal goal) {
         Vec3 remaining = goal.destination().subtract(position);
         double along = remaining.dot(velocity.normalize());
-        if (along <= 0 || along > brakingPath(velocity).length() + goal.tolerance() / 2) {
+        if (along <= 0 || along > brakingPath(velocity).length() + brakingMargin(goal, remaining)) {
             return false;
         }
         return remaining.lengthSqr() - along * along <= Mth.square(goal.tolerance());

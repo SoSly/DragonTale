@@ -1,9 +1,10 @@
 package org.sosly.dragontale.entity.ai.control;
 
-import net.minecraft.util.Mth;
+import net.minecraft.core.Direction.Axis;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** The requesting behavior owns this goal. Speed is in blocks per second, tolerance in blocks. */
+/** Speed is in blocks per second. Tolerance tunes steering and precise fallback approaches, not hitbox contact. */
 public record FlightGoal(Vec3 destination, Arrival arrival, double speed, double tolerance, Clearance clearance) {
     public enum Arrival { FLY_TO, FLY_THROUGH }
 
@@ -15,16 +16,38 @@ public record FlightGoal(Vec3 destination, Arrival arrival, double speed, double
         }
     }
 
-    boolean reached(Vec3 from, Vec3 to, Vec3 velocity) {
+    boolean touches(AABB box) {
+        return box.distanceToSqr(destination) == 0;
+    }
+
+    boolean reached(AABB from, AABB to, Vec3 velocity) {
         if (arrival == Arrival.FLY_TO) {
-            return velocity.lengthSqr() == 0 && contains(to);
+            return velocity.lengthSqr() == 0 && touches(to);
         }
-        Vec3 path = to.subtract(from);
-        if (path.lengthSqr() == 0) {
-            return contains(from);
+        if (touches(from) || touches(to)) {
+            return true;
         }
-        double fraction = Mth.clamp(destination.subtract(from).dot(path) / path.lengthSqr(), 0, 1);
-        return contains(from.lerp(to, fraction));
+        // The point must be inside all three moving slabs at the same instant, including grazing contact.
+        double enter = 0;
+        double exit = 1;
+        for (Axis axis : Axis.values()) {
+            double travel = to.min(axis) - from.min(axis);
+            double point = destination.get(axis);
+            if (travel == 0) {
+                if (point < from.min(axis) || point > from.max(axis)) {
+                    return false;
+                }
+                continue;
+            }
+            double a = (point - from.min(axis)) / travel;
+            double b = (point - from.max(axis)) / travel;
+            enter = Math.max(enter, Math.min(a, b));
+            exit = Math.min(exit, Math.max(a, b));
+            if (enter > exit) {
+                return false;
+            }
+        }
+        return true;
     }
 
     boolean contains(Vec3 position) {

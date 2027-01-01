@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,18 +17,21 @@ class FlightStepTest {
     private static final FlightClearance OPEN_AIR = new FlightClearance(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Vec3.ZERO);
 
     @Test
-    void fastPassCanCrossTheEntireToleranceBetweenTicks() {
+    void fastPassCanCrossTheEntireHitboxBetweenTicks() {
         var through = new FlightGoal(Vec3.ZERO, Arrival.FLY_THROUGH, 120, 1, Clearance.NORMAL);
         var stop = new FlightGoal(Vec3.ZERO, Arrival.FLY_TO, 120, 1, Clearance.NORMAL);
-        Vec3 before = new Vec3(0, 0, 3);
-        Vec3 after = new Vec3(0, 0, -3);
-        Vec3 velocity = after.subtract(before);
+        Vec3 velocity = new Vec3(0, 0, -6);
+        AABB before = new AABB(-1, -1, 2, 1, 1, 4);
+        AABB after = before.move(velocity);
         assertTrue(through.reached(before, after, velocity));
-        assertFalse(through.reached(before.add(2, 0, 0), after.add(2, 0, 0), velocity));
-        assertFalse(stop.reached(before, Vec3.ZERO, velocity));
+        assertTrue(through.reached(before.move(1, 1, 0), after.move(1, 1, 0), velocity));
+        assertFalse(through.reached(before.move(1.01, 0, 0), after.move(1.01, 0, 0), velocity));
+        assertFalse(through.reached(before, after.move(6, 0, 0), velocity.add(6, 0, 0)));
+        AABB touching = before.move(0, 0, -2);
+        assertFalse(stop.reached(before, touching, velocity));
         assertFalse(stop.reached(before, after, Vec3.ZERO));
-        assertTrue(stop.reached(before, Vec3.ZERO, Vec3.ZERO));
-        var step = FlightStep.steer(before, velocity, 0, through, OPEN_AIR);
+        assertTrue(stop.reached(before, touching, Vec3.ZERO));
+        var step = FlightStep.steer(new Vec3(0, 0, 3), velocity, 0, through, OPEN_AIR);
         assertEquals(velocity, step.velocity());
         assertEquals(DragonStance.FLY, step.stance());
     }
@@ -64,7 +68,8 @@ class FlightStepTest {
     @EnumSource(Arrival.class)
     void circlesBackAfterAMissAndCompletesOnlyItsRequestedArrival(Arrival arrival) {
         for (double height : new double[] {-25, 0, 25}) {
-            var goal = new FlightGoal(new Vec3(0, height, 4), arrival, 32, 2, Clearance.NORMAL);
+            var goal = new FlightGoal(new Vec3(0, height, 12), arrival, 32, 2, Clearance.NORMAL);
+            AABB box = new AABB(-8, 0, -8, 8, 8, 8);
             Vec3 position = Vec3.ZERO;
             Vec3 velocity = new Vec3(0, 0, -1.6);
             float yaw = 0;
@@ -77,7 +82,7 @@ class FlightStepTest {
                 velocity = step.velocity();
                 yaw = step.yaw();
                 position = from.add(velocity);
-                if (goal.reached(from, position, velocity)) {
+                if (goal.reached(box.move(from), box.move(position), velocity)) {
                     arrived = true;
                     break;
                 }
