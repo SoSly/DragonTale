@@ -164,11 +164,24 @@ public final class FlightRoute {
         }
     }
 
+    private void dropPassed(Vec3 from, Vec3 velocity) {
+        while (waypoints.size() > 1) {
+            Vec3 first = waypoints.getFirst();
+            Vec3 second = waypoints.stream().skip(1).findFirst().orElseThrow();
+            boolean beyond = from.subtract(first).dot(second.subtract(first)) > 0;
+            if (!beyond || first.subtract(from).dot(velocity) >= 0) {
+                return;
+            }
+            waypoints.removeFirst();
+        }
+    }
+
     /** Skip intermediate grid points only when the whole dragon can fly the shortcut. */
-    public Vec3 next(FlightPath current, Vec3 from) {
+    public Vec3 next(FlightPath current, Vec3 from, Vec3 velocity) {
         if (arrival != null && current.clear(from, arrival)) {
             return arrival;
         }
+        dropPassed(from, velocity);
         // At tight corners the next leg may only become visible after crossing the bend.
         var points = waypoints.descendingIterator();
         while (points.hasNext()) {
@@ -179,7 +192,9 @@ public final class FlightRoute {
             while (!waypoints.getFirst().equals(point)) {
                 waypoints.removeFirst();
             }
-            if (waypoints.size() == 1 && point.distanceToSqr(from) < 1) {
+            // Sitting on a bend with the next leg out of reach is not progress.
+            boolean waiting = velocity.lengthSqr() == 0 && point.distanceTo(from) <= FlightControl.CONTACT_TOLERANCE;
+            if (waiting || waypoints.size() == 1 && point.distanceToSqr(from) < 1) {
                 return null;
             }
             return point;

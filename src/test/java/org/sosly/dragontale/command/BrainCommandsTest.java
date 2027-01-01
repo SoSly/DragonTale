@@ -413,6 +413,40 @@ class BrainCommandsTest {
     }
 
     @Test
+    void backwingsOutOfASlotTooNarrowToTurnInAndFliesOn() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        when(level.getChunkSource()).thenReturn(mock(ServerChunkCache.class));
+        when(level.getChunkSource().hasChunk(anyInt(), anyInt())).thenReturn(true);
+        when(level.getMaxBuildHeight()).thenReturn(320);
+        var slot = List.of(new AABB(-40, 0, -20, 40, 180, -9), new AABB(-40, 0, -9, -6.5, 180, 7), new AABB(6.5, 0, -9, 40, 180, 7),
+            new AABB(-40, 0, -9, 40, 97, 7), new AABB(-40, 108, -9, 40, 180, 7));
+        when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
+            AABB box = call.getArgument(1);
+            return slot.stream().filter(box::intersects).map(Shapes::create).toList();
+        });
+        when(level.getWorldBorder()).thenReturn(mock(WorldBorder.class));
+        dragon.setPos(0, 100, 0);
+        dragon.setYRot(0);
+        dragon.freeze();
+        production.execute("dragontale do @s fly_to 0.0 100 -80.0", operator);
+        var goal = dragon.flight().goal();
+        boolean backedOut = false;
+        for (int tick = 1; tick <= 1200 && dragon.flight().goal() != null; tick++) {
+            when(level.getGameTime()).thenReturn((long) tick);
+            dragon.tick();
+            dragon.fly();
+            if (Math.abs(dragon.getX()) < 7 && dragon.getZ() < 7 && dragon.getZ() > 1) {
+                assertEquals(0, dragon.getYRot(), 0.01, "Turned inside the slot at " + dragon.position());
+                backedOut = true;
+            }
+        }
+        assertTrue(backedOut, "Never left the slot: " + dragon.position());
+        assertNull(dragon.flight().goal(), "Stuck at " + dragon.position() + " heading " + dragon.getYRot());
+        assertTrue(dragon.getBoundingBox().distanceToSqr(goal.destination()) == 0, "Gave up at " + dragon.position());
+    }
+
+    @Test
     void aProtrudingTailStillObstructsFlightAfterTeleporting() {
         dragon.setPos(40, 100, 0);
         dragon.setYRot(0);

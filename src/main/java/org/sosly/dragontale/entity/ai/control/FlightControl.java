@@ -1,5 +1,7 @@
 package org.sosly.dragontale.entity.ai.control;
 
+import java.util.Optional;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -20,9 +22,9 @@ public final class FlightControl {
     private static final float PIVOT_DEGREES = 5;
     private static final double BACKWING_SPEED = 0.2;
     private static final double GLIDE_LOOK_AHEAD = 48;
-    private static final double CONTACT_TOLERANCE = 0.1;
+    static final double CONTACT_TOLERANCE = 0.1;
 
-    private enum RouteState { CLEAR, SEARCHING, BLOCKED }
+    private enum RouteState { CLEAR, SEARCHING, BRAKING, BACKWINGING, BLOCKED }
 
     private final BaseDragon dragon;
     private final FlightPlanner planner = new FlightPlanner();
@@ -115,6 +117,39 @@ public final class FlightControl {
         dragon.getBrain().eraseMemory(Obstacles.DETOUR);
     }
 
+    /** Close enough, or already flown by. Circling back for a missed waypoint costs more than moving on. */
+    public boolean passed(Vec3 waypoint) {
+        Vec3 offset = waypoint.subtract(dragon.position());
+        double distance = offset.length();
+        return distance < 1 || distance < 2 * FlightStep.MIN_RADIUS && offset.dot(dragon.getDeltaMovement()) < 0;
+    }
+
+    /** The block she is stopped inside, or would swing into by turning toward her course. */
+    public Optional<BlockPos> stuckOn() {
+        if (goal == null || dragon.getDeltaMovement().lengthSqr() != 0) {
+            return Optional.empty();
+        }
+        FlightPath path = new FlightPath(dragon);
+        var touching = path.overlap(dragon.position());
+        if (touching.isPresent()) {
+            return touching;
+        }
+        course = currentCourse();
+        float yaw = dragon.getYRot();
+        return needsPivot(yaw) ? path.turnThreat(turnToGoal(yaw)) : Optional.empty();
+    }
+
+    /** Ease over to a nearby point without turning. */
+    public void backwing(Vec3 target, Vec3 point) {
+        avoid(target, point);
+        pivotTicks = 0;
+        route = RouteState.BACKWINGING;
+    }
+
+    public boolean isBackwinging() {
+        return route == RouteState.BACKWINGING;
+    }
+
     public boolean awaitingRoute() {
         return route != RouteState.CLEAR;
     }
@@ -125,6 +160,10 @@ public final class FlightControl {
 
     public void continueDuringSearch() {
         resetCourse(RouteState.SEARCHING);
+    }
+
+    public void brakeWhilePlanning() {
+        resetCourse(RouteState.BRAKING);
     }
 
     public void reportBlockedRoute() {
@@ -225,6 +264,18 @@ public final class FlightControl {
             return new FlightStep(lift, yaw, 0, DragonStance.FLY);
         }
         FlightPath path = new FlightPath(dragon);
+        if (route == RouteState.BRAKING) {
+            // Reassess the approach next tick as the stopping distance shrinks.
+            route = RouteState.CLEAR;
+            return brakeForObstacle();
+        }
+        if (route == RouteState.BACKWINGING) {
+            FlightGoal exit = new FlightGoal(course.destination(), Arrival.FLY_TO, course.speed(), CONTACT_TOLERANCE, Clearance.COMMAND);
+            FlightStep step = FlightStep.settle(dragon.position(), velocity, yaw, exit);
+            // Terrain she is already inside must not stop her from leaving it.
+            boolean free = path.overlap(dragon.position()).isEmpty();
+            return free && FlightClearance.obstructed(dragon, step.velocity()) ? FlightStep.brake(velocity, yaw) : step;
+        }
         if (route == RouteState.BLOCKED || path.mustBrake()) {
             return brakeForObstacle();
         }
@@ -250,6 +301,9 @@ public final class FlightControl {
             pivotTicks = 0;
             FlightStep step = FlightStep.settle(dragon.position(), velocity, yaw, approach);
             return FlightClearance.obstructed(dragon, step.velocity()) ? FlightStep.brake(velocity, yaw) : step;
+        }
+        if (velocity.lengthSqr() > 0 && mustTurnFirst()) {
+            return FlightStep.brake(velocity, yaw);
         }
         if (course != null && (pivotTicks > 0 || velocity.lengthSqr() == 0 && needsPivot(yaw))) {
             return pivot(yaw);
@@ -279,6 +333,17 @@ public final class FlightControl {
         }
         Vec3 forward = FlightStep.forward(dragon.getYRot());
         return forward.dot(waypoint.subtract(dragon.position())) < 0 || departureBlocked(forward);
+    }
+
+    /** Setting off would carry her into the wall she is facing before she could turn away from it. */
+    public boolean mustTurnFirst() {
+        course = currentCourse();
+        if (course == null || pivotTicks > 0 || course.contains(dragon.position())) {
+            return false;
+        }
+        boolean slow = FlightStep.brakingPath(dragon.getDeltaMovement()).length() < FlightPath.MIN_SENSED_STOP;
+        float yaw = dragon.getYRot();
+        return slow && Math.abs(turnToGoal(yaw)) > PIVOT_DEGREES && departureBlocked(FlightStep.forward(yaw));
     }
 
     private boolean departureBlocked(Vec3 forward) {

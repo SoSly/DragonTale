@@ -37,8 +37,11 @@ public final class Obstacles extends DragonSensor {
 
     public static List<BlockPos> detect(BaseDragon dragon) {
         Vec3 target = dragon.flight().pathTarget();
-        Optional<BlockPos> hit = Optional.empty();
-        if (target != null) {
+        if (target != null && dragon.flight().isBackwinging()) {
+            return dragon.getBrain().getMemory(OBSTRUCTION).stream().toList();
+        }
+        Optional<BlockPos> hit = target == null ? Optional.empty() : dragon.flight().stuckOn();
+        if (target != null && hit.isEmpty()) {
             FlightPath path = new FlightPath(dragon);
             hit = path.evasionThreat();
             if (hit.isEmpty()) {

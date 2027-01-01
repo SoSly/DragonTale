@@ -22,9 +22,9 @@ public final class FlightPlanner {
         return route != null && route.searching();
     }
 
-    public FlightRoute plan(BaseDragon dragon, FlightPath path, Vec3 target, Arrival mode) {
+    public FlightRoute plan(BaseDragon dragon, FlightPath path, Vec3 origin, Vec3 target, Arrival mode) {
         if (route == null) {
-            route = new FlightRoute(path, dragon.position(), target, mode);
+            route = new FlightRoute(path, origin, target, mode);
         }
         advance(dragon.level().getGameTime());
         return route;

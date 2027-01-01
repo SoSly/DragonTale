@@ -135,6 +135,17 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
         return velocity.scale(velocity.length() / (2 * BRAKING));
     }
 
+    static Vec3 stoppingDisplacement(Vec3 velocity) {
+        double speed = velocity.length();
+        if (speed <= BRAKING) {
+            return Vec3.ZERO;
+        }
+        // The brake step removes speed before moving, so sum the remaining speeds for whole ticks.
+        double ticks = Math.ceil(speed / BRAKING) - 1;
+        double distance = ticks * (speed - BRAKING * (ticks + 1) / 2);
+        return velocity.scale(distance / speed);
+    }
+
     /** Backwing into a tight finish without starting another forward turning circle. */
     static FlightStep settle(Vec3 position, Vec3 velocity, float yaw, FlightGoal approach) {
         Vec3 remaining = approach.destination().subtract(position);

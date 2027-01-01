@@ -201,6 +201,19 @@ class FlightStepTest {
     }
 
     @Test
+    void predictedStopMatchesDiscreteBrakingIncludingPartialLastTicks() {
+        for (Vec3 initial : new Vec3[] {Vec3.ZERO, new Vec3(0, 0, -0.01), new Vec3(0.37, -0.83, 0.14), new Vec3(0, -3.2, 0)}) {
+            Vec3 velocity = initial;
+            Vec3 displacement = Vec3.ZERO;
+            for (int tick = 0; tick < 161 && velocity.lengthSqr() > 0; tick++) {
+                velocity = FlightStep.brake(velocity, 0).velocity();
+                displacement = displacement.add(velocity);
+            }
+            assertEquals(0, FlightStep.stoppingDisplacement(initial).distanceTo(displacement), 1.0E-8);
+        }
+    }
+
+    @Test
     void cruiseBrakesAtEightBlocksPerSecondSquaredForFortyTicks() {
         Vec3 velocity = new Vec3(0, 0, -0.8);
         assertEquals(16, FlightStep.brakingPath(velocity).length(), 0.001);
