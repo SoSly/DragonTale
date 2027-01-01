@@ -2,13 +2,17 @@ package org.sosly.dragontale.entity;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 public final class DragonPart extends MultipartPart {
     private final DragonHitbox hitbox;
+    private AABB relativeBounds;
 
     DragonPart(BaseDragon dragon, DragonHitbox hitbox) {
         super(dragon);
@@ -18,7 +22,18 @@ public final class DragonPart extends MultipartPart {
 
     void updatePosition() {
         setOldPosAndRot();
-        setPos(getParent().position().add(hitbox.offset(getParent().animation())));
+        Vec3 offset = hitbox.offset(getParent().animation());
+        relativeBounds = hitbox.dimensions().makeBoundingBox(offset);
+        setPos(getParent().position().add(offset));
+    }
+
+    /** Rebase the last pose after movement or teleport, before the next animation tick. */
+    public AABB relativeBounds() {
+        if (relativeBounds == null) {
+            Vec3 offset = hitbox.offset(getParent().animation()).yRot(-getParent().getYRot() * Mth.DEG_TO_RAD);
+            relativeBounds = hitbox.dimensions().makeBoundingBox(offset);
+        }
+        return relativeBounds;
     }
 
     @Override

@@ -2,11 +2,13 @@ package org.sosly.dragontale.entity;
 
 import com.google.common.collect.ImmutableList;
 import com.mojang.serialization.Dynamic;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -165,9 +167,6 @@ public abstract class BaseDragon extends Mob {
         for (DragonHitbox part : DragonHitbox.values()) {
             Vec3 bottom = position().add(part.offset(animation));
             AABB bounds = part.dimensions().makeBoundingBox(bottom);
-            if (bounds.intersect(getBoundingBox()).equals(bounds)) {
-                continue;
-            }
             if (level().getBlockCollisions(this, bounds).iterator().hasNext()) {
                 return false;
             }
@@ -333,6 +332,48 @@ public abstract class BaseDragon extends Mob {
     @Override
     public boolean removeWhenFarAway(double distance) {
         return false;
+    }
+
+    @Override
+    protected void checkInsideBlocks() {
+        if (!flight.isFlying() && !flight.isStunned()) {
+            super.checkInsideBlocks();
+            return;
+        }
+        var visited = new LongOpenHashSet();
+        for (DragonPart part : parts) {
+            AABB box = part.relativeBounds().move(position()).deflate(1.0E-7);
+            BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
+            BlockPos max = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
+            for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
+                if (!isAlive()) {
+                    return;
+                }
+                if (visited.add(pos.asLong())) {
+                    touchBlock(pos);
+                }
+            }
+        }
+    }
+
+    private void touchBlock(BlockPos pos) {
+        int chunkX = SectionPos.blockToSectionCoord(pos.getX());
+        int chunkZ = SectionPos.blockToSectionCoord(pos.getZ());
+        if (!level().getChunkSource().hasChunk(chunkX, chunkZ)) {
+            return;
+        }
+        BlockState state = level().getBlockState(pos);
+        state.entityInside(level(), pos, this);
+        onInsideBlock(state);
+    }
+
+    @Override
+    public boolean isInWall() {
+        if (noPhysics) {
+            return false;
+        }
+        AABB head = parts[DragonHitbox.HEAD.ordinal()].relativeBounds().move(position());
+        return level().collidesWithSuffocatingBlock(this, head.deflate(1.0E-6));
     }
 
     @Override

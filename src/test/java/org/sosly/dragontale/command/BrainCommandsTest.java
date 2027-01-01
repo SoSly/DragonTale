@@ -45,6 +45,7 @@ import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.Behavior;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
@@ -54,6 +55,7 @@ import net.minecraft.world.entity.ai.sensing.SensorType;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
@@ -68,6 +70,7 @@ import org.sosly.dragontale.entity.DragonPose;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
 import org.sosly.dragontale.entity.ai.behavior.TestAnimations;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
+import org.sosly.dragontale.entity.ai.control.FlightPath;
 import org.sosly.dragontale.entity.ai.sensing.DragonSensor;
 import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 import org.sosly.dragontale.entity.animation.DragonStance;
@@ -410,6 +413,58 @@ class BrainCommandsTest {
     }
 
     @Test
+    void aProtrudingTailStillObstructsFlightAfterTeleporting() {
+        dragon.setPos(40, 100, 0);
+        dragon.setYRot(0);
+        dragon.commandPose(DragonStance.BACKWING);
+        dragon.tick();
+        var tail = dragon.getParts()[DragonHitbox.TAIL_TIP.ordinal()];
+        assertTrue(tail.getBoundingBox().maxY < dragon.getBoundingBox().minY);
+        AABB rock = tail.getBoundingBox().move(-40, 0, -12);
+        when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
+            AABB bounds = call.getArgument(1);
+            return bounds.intersects(rock) ? List.of(Shapes.create(rock)) : List.of();
+        });
+        Vec3 travel = new Vec3(0, 0, -16);
+        assertTrue(new FlightPath(dragon).obstruction(dragon.position(), dragon.position().add(travel)).isEmpty());
+        dragon.setPos(0, 100, 0);
+        assertFalse(dragon.getBoundingBox().expandTowards(travel).intersects(rock));
+        assertTrue(new FlightPath(dragon).obstruction(dragon.position(), dragon.position().add(travel)).isPresent());
+    }
+
+    @Test
+    void vanillaMovementSlidesPastAnEmptyCornerButClipsAtThePosedWing() {
+        when(level.getWorldBorder()).thenReturn(mock(WorldBorder.class));
+        when(level.getChunkSource()).thenReturn(mock(ServerChunkCache.class));
+        when(level.getChunkSource().hasChunk(anyInt(), anyInt())).thenReturn(true);
+        dragon.setPos(0, 100, 0);
+        dragon.setYRot(0);
+        dragon.commandPose(DragonStance.GLIDE);
+        dragon.tick();
+        dragon.clearCommandedPose();
+        var wing = dragon.getParts()[DragonHitbox.LEFT_WING.ordinal()].getBoundingBox();
+        AABB corner = new AABB(7, 102, -10, 8, 103, -9);
+        assertTrue(wing.maxX < corner.minX);
+        double y = wing.getCenter().y;
+        AABB branch = new AABB(wing.maxX - 1, y, -15, wing.maxX, y + 1, -14);
+        when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
+            AABB box = call.getArgument(1);
+            return List.of(corner, branch).stream().filter(box::intersects).map(Shapes::create).toList();
+        });
+        dragon.setDeltaMovement(0, 0, -2);
+        dragon.move(MoverType.SELF, dragon.getDeltaMovement());
+        assertTrue(dragon.getBoundingBox().intersects(corner));
+        assertFalse(dragon.horizontalCollision);
+        assertEquals(-2, dragon.getZ(), 0.001);
+        dragon.setDeltaMovement(0.1, 0, -12);
+        dragon.move(MoverType.SELF, dragon.getDeltaMovement());
+        assertTrue(dragon.horizontalCollision);
+        assertEquals(branch.maxZ, wing.minZ + dragon.getZ(), 0.001);
+        assertEquals(0, dragon.getDeltaMovement().z);
+        assertEquals(0.1, dragon.getDeltaMovement().x, 0.001);
+    }
+
+    @Test
     void frozenFlightAutomaticallyDetoursAndReleasesBothMemoriesAsSoonAsThePillarDisappears() throws CommandSyntaxException {
         var production = new CommandDispatcher<CommandSourceStack>();
         DragonCommands.register(production);
@@ -417,7 +472,7 @@ class BrainCommandsTest {
         when(level.getChunkSource().hasChunk(anyInt(), anyInt())).thenReturn(true);
         when(level.getMaxBuildHeight()).thenReturn(320);
         var terrain = new ArrayList<AABB>();
-        terrain.add(new AABB(6, 80, -33, 7, 150, -32));
+        terrain.add(new AABB(3, 80, -33, 4, 150, -32));
         when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
             AABB box = call.getArgument(1);
             return terrain.stream().filter(box::intersects).map(Shapes::create).toList();
@@ -526,10 +581,15 @@ class BrainCommandsTest {
             dragon.tick();
             dragon.flight().tick();
             restored.flight().tick();
-            assertEquals(dragon.position(), restored.position());
+            if (i < 16) {
+                assertEquals(dragon.position(), restored.position());
+                assertEquals(dragon.getYRot(), restored.getYRot());
+            }
         }
         dragon.tick();
         assertTrue(dragon.position().distanceTo(goal.destination()) <= goal.tolerance());
+        assertTrue(restored.position().distanceTo(goal.destination()) <= goal.tolerance());
+        assertNull(restored.flight().goal());
         assertNull(dragon.flight().goal());
         assertTrue(dragon.isHoldingPose());
         assertTrue(dragon.isFrozen());

@@ -6,7 +6,8 @@
   "mixins": [
     "dev.RouteMonitorMixin",
     "dev.WaypointLogMixin",
-    "BrainAccessor"
+    "BrainAccessor",
+    "DragonCollisionMixin"
   ],
   "client": [
     "dev.KeyboardHandlerMixin",

@@ -19,14 +19,13 @@ record FlightClearance(double floor, double ceiling, Vec3 sideways) {
     private static final double APPROACH = 32;
 
     static FlightClearance sample(BaseDragon dragon, FlightGoal goal) {
-        AABB body = dragon.getBoundingBox();
         Vec3 forward = FlightStep.forward(dragon.getYRot());
         double distance = goal == null ? Double.POSITIVE_INFINITY : goal.destination().subtract(dragon.position()).horizontalDistance();
         double horizon = Mth.clamp(dragon.getDeltaMovement().horizontalDistance() * LOOK_AHEAD_TICKS, PREFERRED, MAX_LOOK_AHEAD);
         double ahead = Math.min(distance, horizon);
-        AABB envelope = envelope(dragon, body);
-        Vec3 sideways = sidePressure(dragon, envelope, forward);
-        FlightClearance space = passage(dragon, envelope, forward, ahead, sideways);
+        Vec3 sideways = sidePressure(dragon, forward);
+        double altitude = goal == null ? dragon.getY() : goal.destination().y;
+        FlightClearance space = passage(dragon, forward, ahead, sideways, altitude);
         if (goal == null) {
             return space;
         }
@@ -40,49 +39,44 @@ record FlightClearance(double floor, double ceiling, Vec3 sideways) {
         return space;
     }
 
-    private static FlightClearance passage(BaseDragon dragon, AABB envelope, Vec3 forward, double ahead, Vec3 sideways) {
-        double bottom = dragon.getY() - envelope.minY;
-        double top = envelope.maxY - dragon.getY();
+    private static FlightClearance passage(BaseDragon dragon, Vec3 forward, double ahead, Vec3 sideways, double altitude) {
         double floor = Double.NEGATIVE_INFINITY;
         double ceiling = Double.POSITIVE_INFINITY;
-        // Probe from inside the passage so a roof cannot hide the floor below it.
-        double middle = dragon.getBoundingBox().getCenter().y;
-        AABB slice = new AABB(envelope.minX, middle - PROBE, envelope.minZ, envelope.maxX, middle + PROBE, envelope.maxZ);
-        int samples = Mth.ceil(ahead / (envelope.getXsize() * 0.75));
-        for (int i = 0; i <= samples; i++) {
-            AABB at = slice.move(forward.scale(ahead * i / Math.max(1, samples)));
-            double below = gap(dragon, at, Direction.DOWN, slice.minY - envelope.minY + PREFERRED + PULL_UP_ROOM);
-            double above = gap(dragon, at, Direction.UP, envelope.maxY - slice.maxY + PREFERRED + PULL_UP_ROOM);
-            floor = Math.max(floor, slice.minY - below + bottom);
-            ceiling = Math.min(ceiling, slice.maxY + above - top);
+        for (DragonPart part : dragon.getParts()) {
+            AABB box = part.relativeBounds().move(dragon.position());
+            double middle = box.getCenter().y;
+            AABB slice = new AABB(box.minX, middle - PROBE, box.minZ, box.maxX, middle + PROBE, box.maxZ);
+            double halfHeight = box.getYsize() / 2 - PROBE;
+            double range = halfHeight + PREFERRED + PULL_UP_ROOM;
+            int samples = Mth.ceil(ahead / (box.getXsize() * 0.75));
+            for (int i = 0; i <= samples; i++) {
+                AABB at = slice.move(forward.scale(ahead * i / Math.max(1, samples)));
+                floor = Math.max(floor, dragon.getY() + halfHeight - gap(dragon, at, Direction.DOWN, range));
+                ceiling = Math.min(ceiling, dragon.getY() - halfHeight + gap(dragon, at, Direction.UP, range));
+            }
         }
         if (floor > ceiling) {
             return new FlightClearance(dragon.getY(), dragon.getY(), sideways);
         }
-        double margin = Math.min((ceiling - floor) / 2, PREFERRED);
-        return new FlightClearance(floor + margin, ceiling - margin, sideways);
-    }
-
-    private static AABB envelope(BaseDragon dragon, AABB body) {
-        AABB bounds = body;
-        for (DragonPart part : dragon.getParts()) {
-            if (nearby(dragon, part)) {
-                bounds = bounds.minmax(part.getBoundingBox());
-            }
+        if (ceiling - floor < 2 * PREFERRED) {
+            double reachable = Mth.clamp(altitude, floor, ceiling);
+            return new FlightClearance(reachable, reachable, sideways);
         }
-        return bounds;
+        return new FlightClearance(floor + PREFERRED, ceiling - PREFERRED, sideways);
     }
 
-    static boolean nearby(BaseDragon dragon, DragonPart part) {
-        // Before the first pose or immediately after a teleport, parts can still be at their old positions.
-        return part.position().distanceToSqr(dragon.position()) < Mth.square(dragon.getBbWidth());
-    }
-
-    private static Vec3 sidePressure(BaseDragon dragon, AABB box, Vec3 forward) {
-        double west = gap(dragon, box, Direction.WEST, PREFERRED);
-        double east = gap(dragon, box, Direction.EAST, PREFERRED);
-        double north = gap(dragon, box, Direction.NORTH, PREFERRED);
-        double south = gap(dragon, box, Direction.SOUTH, PREFERRED);
+    private static Vec3 sidePressure(BaseDragon dragon, Vec3 forward) {
+        double west = PREFERRED;
+        double east = PREFERRED;
+        double north = PREFERRED;
+        double south = PREFERRED;
+        for (DragonPart part : dragon.getParts()) {
+            AABB box = part.relativeBounds().move(dragon.position());
+            west = Math.min(west, gap(dragon, box, Direction.WEST, PREFERRED));
+            east = Math.min(east, gap(dragon, box, Direction.EAST, PREFERRED));
+            north = Math.min(north, gap(dragon, box, Direction.NORTH, PREFERRED));
+            south = Math.min(south, gap(dragon, box, Direction.SOUTH, PREFERRED));
+        }
         Vec3 pressure = new Vec3(push(west, east), 0, push(north, south));
         return pressure.subtract(forward.scale(pressure.dot(forward)));
     }

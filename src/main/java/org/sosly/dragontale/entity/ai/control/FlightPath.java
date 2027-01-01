@@ -7,14 +7,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction.Axis;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonPart;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 
-/** Sweeps the body and any protruding posed parts along a segment, including between search nodes. */
+/** The parent box bounds broad queries. Only a posed part can obstruct a flight. */
 public final class FlightPath {
     private static final double SEGMENT = 12;
     private static final double CONTACT_EPSILON = 1.0E-5;
@@ -22,26 +24,49 @@ public final class FlightPath {
     private static final double LOOK_AHEAD_TICKS = 64;
     private enum Hit { ANY, NEAREST }
     private final BaseDragon dragon;
-    private final List<AABB> volumes = new ArrayList<>();
+    private final List<AABB> volumes;
+    private final AABB broadBounds;
 
     public FlightPath(BaseDragon dragon) {
         this.dragon = dragon;
-        AABB body = dragon.getBoundingBox();
-        add(body);
+        volumes = new ArrayList<>(dragon.getParts().length);
+        AABB broad = dragon.getBoundingBox().move(dragon.position().scale(-1));
         for (DragonPart part : dragon.getParts()) {
-            AABB bounds = part.getBoundingBox();
-            if (FlightClearance.nearby(dragon, part) && !body.intersect(bounds).equals(bounds)) {
-                add(bounds);
-            }
+            AABB bounds = part.relativeBounds();
+            volumes.add(bounds);
+            broad = broad.minmax(bounds);
         }
+        broadBounds = broad;
     }
 
-    private void add(AABB bounds) {
-        volumes.add(bounds.deflate(1.0E-6).move(dragon.position().scale(-1)));
+    /** Resolve each axis for all parts before sliding along the next, in vanilla movement order. */
+    public Vec3 collide(Vec3 movement) {
+        if (movement.lengthSqr() == 0) {
+            return movement;
+        }
+        AABB sweep = broadBounds.move(dragon.position()).expandTowards(movement);
+        var entities = dragon.level().getEntityCollisions(dragon, sweep);
+        boolean zFirst = Math.abs(movement.x) < Math.abs(movement.z);
+        Vec3 allowed = clipAxis(Axis.Y, movement, Vec3.ZERO, entities);
+        allowed = clipAxis(zFirst ? Axis.Z : Axis.X, movement, allowed, entities);
+        return clipAxis(zFirst ? Axis.X : Axis.Z, movement, allowed, entities);
+    }
+
+    private Vec3 clipAxis(Axis axis, Vec3 movement, Vec3 allowed, List<VoxelShape> entities) {
+        double distance = movement.get(axis);
+        Vec3 origin = dragon.position().add(allowed);
+        for (AABB volume : volumes) {
+            if (distance == 0) {
+                break;
+            }
+            Vec3 step = Vec3.ZERO.with(axis, distance);
+            distance = Entity.collideBoundingBox(dragon, step, volume.move(origin), dragon.level(), entities).get(axis);
+        }
+        return allowed.with(axis, distance);
     }
 
     boolean loaded(Vec3 point) {
-        AABB bounds = volumes.getFirst().move(point);
+        AABB bounds = broadBounds.move(point);
         var level = dragon.level();
         if (bounds.minY < level.getMinBuildHeight() || bounds.maxY > level.getMaxBuildHeight()) {
             return false;
@@ -59,12 +84,12 @@ public final class FlightPath {
     /** Positions of the dragon's origin that would overlap one of the blocks at this destination. */
     Optional<AABB> exclusion(Vec3 point) {
         for (AABB volume : volumes) {
-            AABB box = volume.move(point);
+            AABB box = volume.move(point).deflate(1.0E-6);
             for (var shape : dragon.level().getBlockCollisions(dragon, box)) {
                 for (AABB block : shape.toAabbs()) {
                     if (box.intersects(block)) {
                         return Optional.of(new AABB(block.minX - volume.maxX, block.minY - volume.maxY, block.minZ - volume.maxZ,
-                            block.maxX - volume.minX, block.maxY - volume.minY, block.maxZ - volume.minZ).inflate(1.0E-6));
+                            block.maxX - volume.minX, block.maxY - volume.minY, block.maxZ - volume.minZ));
                     }
                 }
             }
@@ -149,7 +174,7 @@ public final class FlightPath {
         double nearest = Double.POSITIVE_INFINITY;
         BlockPos result = null;
         for (AABB volume : volumes) {
-            AABB box = volume.move(from);
+            AABB box = volume.move(from).deflate(1.0E-6);
             Vec3 center = box.getCenter();
             Vec3 end = center.add(step);
             for (var shape : dragon.level().getBlockCollisions(dragon, box.expandTowards(step))) {
@@ -174,7 +199,7 @@ public final class FlightPath {
     boolean clearAxis(Vec3 from, Vec3 travel) {
         for (AABB volume : volumes) {
             AABB entering = volume.move(from).expandTowards(travel).contract(-Math.signum(travel.x) * volume.getXsize(),
-                -Math.signum(travel.y) * volume.getYsize(), -Math.signum(travel.z) * volume.getZsize());
+                -Math.signum(travel.y) * volume.getYsize(), -Math.signum(travel.z) * volume.getZsize()).deflate(1.0E-6);
             if (dragon.level().getBlockCollisions(dragon, entering).iterator().hasNext()) {
                 return false;
             }
