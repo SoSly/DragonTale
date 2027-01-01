@@ -27,7 +27,6 @@ public final class DragonPart extends MultipartPart {
         setPos(getParent().position().add(offset));
     }
 
-    /** Rebase the last pose after movement or teleport, before the next animation tick. */
     public AABB relativeBounds() {
         if (relativeBounds == null) {
             Vec3 offset = hitbox.offset(getParent().animation()).yRot(-getParent().getYRot() * Mth.DEG_TO_RAD);

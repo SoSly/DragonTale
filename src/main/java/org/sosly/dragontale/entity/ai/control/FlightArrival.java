@@ -7,7 +7,6 @@ import java.util.Set;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** A lower bound for A*: the nearest position that fits still needs a route from the dragon. */
 final class FlightArrival {
     private static final int MAX_PROBES = 512;
     private static final int PROBES_PER_TICK = 16;
@@ -41,7 +40,15 @@ final class FlightArrival {
         return null;
     }
 
-    // To escape an overlapping block the dragon's origin must cross at least one of its expanded faces.
+    /**
+     * Adds the nearest positions just outside an obstacle as candidates.
+     *
+     * <p>The box is the obstacle grown by the size of the dragon's hitbox, so she overlaps the obstacle
+     * whenever her origin is inside it. The shortest way out always crosses one of its six faces.
+     *
+     * @param p a position inside the box
+     * @param box every origin position that overlaps the obstacle
+     */
     private void expand(Vec3 p, AABB box) {
         add(new Vec3(p.x, box.maxY, p.z));
         add(new Vec3(p.x, box.minY, p.z));

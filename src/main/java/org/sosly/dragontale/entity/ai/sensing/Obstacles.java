@@ -45,7 +45,6 @@ public final class Obstacles extends DragonSensor {
             FlightPath path = new FlightPath(dragon);
             hit = path.evasionThreat();
             if (hit.isEmpty()) {
-                // A retreat can take the original wall outside the local sensor's horizon.
                 Vec3 end = dragon.flight().planner().hasRoute() ? target : path.lookAhead(target);
                 hit = path.obstruction(dragon.position(), end);
             }

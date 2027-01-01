@@ -11,13 +11,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 
-/** Incremental 3D A* in the loaded terrain. A route contains bends, not a replacement flight goal. */
 public final class FlightRoute {
     private static final int SUBCHUNK = 16;
     private static final int FINE_STEP = 4;
     private static final double FINE_RANGE = 32;
     private static final int MAX_NODES = 4096;
-    /** Close to the target, a fine search is waiting if the coarse one finds nothing quickly. */
     private static final int MAX_NEARBY_NODES = 256;
     private static final int MAX_FINISH = 48;
     private static final int NODES_PER_TICK = 16;
@@ -130,7 +128,6 @@ public final class FlightRoute {
         boolean exhausted = frontier.isEmpty();
         finish(best);
         if (step == SUBCHUNK && closest.distanceTo(target) < FINE_RANGE) {
-            // Fly there first. The next search starts close enough to use fine steps.
             return;
         }
         if ((exhausted || closest.equals(start)) && path.loaded(target)) {
@@ -203,13 +200,11 @@ public final class FlightRoute {
         }
     }
 
-    /** Skip intermediate grid points only when the whole dragon can fly the shortcut. */
     public Vec3 next(FlightPath current, Vec3 from, Vec3 velocity) {
         if (arrival != null && current.clear(from, arrival)) {
             return arrival;
         }
         dropPassed(from, velocity);
-        // At tight corners the next leg may only become visible after crossing the bend.
         var points = waypoints.descendingIterator();
         while (points.hasNext()) {
             Vec3 point = points.next();
@@ -219,7 +214,6 @@ public final class FlightRoute {
             while (!waypoints.getFirst().equals(point)) {
                 waypoints.removeFirst();
             }
-            // Sitting on a bend with the next leg out of reach is not progress.
             boolean waiting = velocity.lengthSqr() == 0 && point.distanceTo(from) <= FlightControl.CONTACT_TOLERANCE;
             if (waiting || waypoints.size() == 1 && point.distanceToSqr(from) < 1) {
                 return null;

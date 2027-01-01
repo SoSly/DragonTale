@@ -9,7 +9,6 @@ import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonPart;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Clearance;
 
-/** Preferred course limits, separate from the solid blocks that physically stop movement. */
 record FlightClearance(double floor, double ceiling, Vec3 sideways) {
     private static final double PREFERRED = 8;
     private static final double LOOK_AHEAD_TICKS = 32;

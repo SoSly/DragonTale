@@ -4,6 +4,7 @@
   "package": "org.sosly.dragontale.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "dev.EscapeLogMixin",
     "dev.RouteMonitorMixin",
     "dev.WaypointLogMixin",
     "BrainAccessor",

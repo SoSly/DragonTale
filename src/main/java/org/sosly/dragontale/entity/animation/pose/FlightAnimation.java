@@ -6,7 +6,6 @@ import org.sosly.dragontale.entity.animation.DragonFrame;
 import org.sosly.dragontale.entity.animation.DragonFrame.Wing;
 import org.sosly.dragontale.entity.animation.DragonStance;
 
-/** Per-dragon motion layered over the same rig as the commandable poses. */
 public final class FlightAnimation {
     private static final int LEVEL_INTERVAL = 60;
     private static final int STROKE = LEVEL_INTERVAL / 4;

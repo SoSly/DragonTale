@@ -7,24 +7,21 @@ import net.minecraft.util.Unit;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.ai.control.FlightEscape;
 import org.sosly.dragontale.entity.ai.control.FlightGoal;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Clearance;
 import org.sosly.dragontale.entity.ai.control.FlightPath;
 import org.sosly.dragontale.entity.ai.control.FlightRoute;
 import org.sosly.dragontale.entity.ai.control.LocalAvoidance;
+import org.sosly.dragontale.entity.ai.control.LocalDetour;
 import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 
 public final class AvoidObstacles extends DragonBehavior<Unit> {
     private static final int RETRY_TICKS = 20;
-    private static final double EXIT_TOLERANCE = 0.1;
+    private final FlightEscape escape = new FlightEscape();
+    private final LocalDetour detour = new LocalDetour();
     private FlightGoal owner;
-    private static final int ESCAPE_TICKS = 100;
-    private Vec3 temporary;
-    private Vec3 exit;
-    private long exitDeadline;
-    private long nextEscape;
-    private boolean escaped;
     private long retryAt;
     private long lastUpdate = Long.MIN_VALUE;
 
@@ -52,16 +49,22 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
     }
 
     private void reset() {
-        temporary = null;
-        exit = null;
-        nextEscape = 0;
-        escaped = false;
+        escape.reset();
+        detour.clear();
         owner = null;
         retryAt = 0;
         lastUpdate = Long.MIN_VALUE;
     }
 
-    /** Commanded flight runs even when freeze suspends the Brain's regular sensor and behavior starts. */
+    /**
+     * Updates obstacle avoidance immediately before the flight controls move the dragon.
+     *
+     * <p>Freezing a dragon stops her Brain from running sensors or starting behaviors, but she can still be
+     * commanded to fly. This runs both directly so that commanded flights avoid obstacles too.
+     *
+     * @param level the level she is flying in
+     * @param dragon the dragon about to move
+     */
     public void beforeFlight(ServerLevel level, BaseDragon dragon) {
         long time = level.getGameTime();
         if (dragon.isFrozen()) {
@@ -71,7 +74,8 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
             if (getStatus() == Status.RUNNING) {
                 doStop(level, dragon, time);
             }
-            // A route that arrives after the way has cleared starts from somewhere she has already left.
+            // The way is clear, so she no longer needs a route. Any finished one starts from where she was when
+            // the search began, and following it later could turn her back.
             dragon.flight().planner().releaseResult();
             return;
         }
@@ -99,12 +103,13 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
             return;
         }
         if (flight.atGoal() || arrival() == Arrival.FLY_TO && path.canBrakeInto(owner)) {
-            temporary = null;
-            exit = null;
+            detour.clear();
+            escape.abandon();
             flight.brakeWhilePlanning();
             return;
         }
-        if (escape(dragon, time, path)) {
+        if (escape.update(dragon, path, arrival(), time)) {
+            detour.clear();
             return;
         }
         if (!flight.awaitingRoute() && flight.mustTurnFirst()) {
@@ -122,47 +127,7 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
     }
 
     private boolean needsEvasion(BaseDragon dragon, FlightPath path) {
-        // Keep a committed detour until the original path clears, even after banking away from the threat.
         return dragon.getBrain().hasMemoryValue(Obstacles.DETOUR) || path.evasionThreat().isPresent();
-    }
-
-    /** Backwing until she is free. The route search continues from the spot she is heading for. */
-    private boolean escape(BaseDragon dragon, long time, FlightPath path) {
-        var flight = dragon.flight();
-        Vec3 target = flight.pathTarget();
-        if (target == null) {
-            return false;
-        }
-        if (exit == null && flight.stuckOn().isPresent()) {
-            findExit(dragon, time, path);
-        }
-        if (exit == null) {
-            return false;
-        }
-        flight.planner().plan(dragon, path, exit, target, arrival());
-        if (time >= exitDeadline || dragon.position().distanceTo(exit) <= EXIT_TOLERANCE) {
-            // Come to a full stop, so she turns in the space she made instead of drifting back.
-            flight.brakeWhilePlanning();
-            if (dragon.getDeltaMovement().lengthSqr() == 0) {
-                exit = null;
-                escaped = true;
-            }
-            return true;
-        }
-        flight.backwing(target, exit);
-        return true;
-    }
-
-    private void findExit(BaseDragon dragon, long time, FlightPath path) {
-        if (time < nextEscape) {
-            return;
-        }
-        nextEscape = time + RETRY_TICKS;
-        exit = path.wayOut();
-        exitDeadline = time + ESCAPE_TICKS;
-        if (exit != null) {
-            temporary = null;
-        }
     }
 
     private void navigate(BaseDragon dragon, long time, FlightPath path) {
@@ -171,14 +136,11 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
         if (target == null) {
             return;
         }
-        if (temporary != null && (flight.passed(temporary) || path.obstruction(dragon.position(), temporary).isPresent())) {
-            temporary = null;
-        }
-        Vec3 origin = temporary == null ? dragon.position() : temporary;
+        detour.update(dragon, path);
+        Vec3 origin = detour.waypoint() == null ? dragon.position() : detour.waypoint();
         FlightRoute route = flight.planner().plan(dragon, path, origin, target, arrival());
-        if (temporary != null) {
-            // Finish the maneuver, even if a route arrives or another dodge starts to look better.
-            flight.avoid(target, temporary);
+        if (detour.waypoint() != null) {
+            flight.avoid(target, detour.waypoint());
             return;
         }
         if (route.searching()) {
@@ -202,15 +164,11 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
             return;
         }
         var local = new LocalAvoidance(path, dragon.position(), target, arrival());
-        Vec3 correction = local.correction(dragon.getBrain().getMemory(Obstacles.OBSTRUCTION).orElseThrow());
-        if (correction != null && (evading || flight.awaitingRoute() || flight.needsDepartureHeading(correction))) {
-            temporary = correction;
-            escaped = false;
-            flight.avoid(target, correction);
-        } else if (escaped) {
-            // The goal is still behind whatever she just backed away from.
-            flight.brakeWhilePlanning();
-        } else if (evading && local.onApproach()) {
+        if (detour.begin(dragon, local, evading)) {
+            escape.depart();
+            return;
+        }
+        if (escape.freed() || evading && local.onApproach()) {
             flight.brakeWhilePlanning();
         } else if (evading) {
             flight.continueDuringSearch();
@@ -223,27 +181,23 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
         Vec3 waypoint = route.next(path, dragon.position(), dragon.getDeltaMovement());
         if (waypoint == null) {
             flight.planner().releaseResult();
-            if (dragon.getDeltaMovement().lengthSqr() == 0 && !path.hasRoomToTurn()) {
-                findExit(dragon, lastUpdate, path);
-            }
-            if (exit != null) {
-                flight.backwing(target, exit);
+            if (escape.beginWithoutRoomToTurn(dragon, path, lastUpdate)) {
                 return;
             }
             steerLocally(dragon, path, target);
             return;
         }
-        // After backing out, flying straight for the goal would lead back into the same spot.
-        boolean leaving = escaped;
-        escaped = false;
+        boolean leaving = escape.freed();
+        escape.depart();
         if (route.finalApproach(waypoint)) {
             flight.approach(waypoint);
             return;
         }
         if (leaving || evading || flight.awaitingRoute() || flight.needsDepartureHeading(waypoint)) {
             flight.avoid(target, waypoint);
-            // Check before the first degree of a turn, not after a wing is already in the wall.
-            escape(dragon, lastUpdate, path);
+            // The new waypoint may require turning on the spot. Check for room now, because the turn starts this
+            // tick and could swing a wing into a wall before the next check.
+            escape.update(dragon, path, arrival(), lastUpdate);
         }
     }
 }

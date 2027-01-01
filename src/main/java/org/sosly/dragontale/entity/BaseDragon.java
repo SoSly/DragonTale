@@ -283,7 +283,8 @@ public abstract class BaseDragon extends Mob {
         if (!flight.isStunned()) {
             return super.causeFallDamage(distance, multiplier, source);
         }
-        // The wall impact's hurt cooldown must not absorb a second impact with the ground.
+        // Hitting the wall started her hurt cooldown, which would absorb the damage from landing moments later.
+        // Clear it while the fall damage is applied, then restore whichever cooldown is longer.
         int cooldown = invulnerableTime;
         invulnerableTime = 0;
         boolean damaged = super.causeFallDamage(distance, multiplier, source);

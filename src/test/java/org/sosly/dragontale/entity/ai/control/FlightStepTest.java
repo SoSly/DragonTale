@@ -229,10 +229,10 @@ class FlightStepTest {
     @Test
     void kineticDamageUsesOnlyHorizontalSpeedLostAfterBraking() {
         Vec3 velocity = new Vec3(0.6, 0, -0.8);
-        assertEquals(1, FlightControl.kineticDamage(velocity, new Vec3(0.6, 0, 0)), 0.001);
-        assertEquals(0, FlightControl.kineticDamage(new Vec3(0.3, -3, 0), Vec3.ZERO));
+        assertEquals(1, FlightCrash.kineticDamage(velocity, new Vec3(0.6, 0, 0)), 0.001);
+        assertEquals(0, FlightCrash.kineticDamage(new Vec3(0.3, -3, 0), Vec3.ZERO));
         var brake = FlightStep.brake(velocity, 0);
         assertEquals(DragonStance.BACKWING, brake.stance());
-        assertEquals(6.8, FlightControl.kineticDamage(brake.velocity(), Vec3.ZERO), 0.001);
+        assertEquals(6.8, FlightCrash.kineticDamage(brake.velocity(), Vec3.ZERO), 0.001);
     }
 }

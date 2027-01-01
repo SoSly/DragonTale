@@ -5,7 +5,6 @@ import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 
-/** Owned by the flight request, not by a sensor detection or a local steering maneuver. */
 public final class FlightPlanner {
     private FlightRoute route;
     private long lastAdvance = Long.MIN_VALUE;

@@ -6,7 +6,14 @@ import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 import org.sosly.dragontale.entity.animation.DragonStance;
 
-/** One server tick, with velocity in blocks per tick and yaw in the dragon model's convention (north at zero). */
+/**
+ * The dragon's movement for one server tick.
+ *
+ * @param velocity movement in blocks per tick
+ * @param yaw heading in degrees. Zero is north, as in the dragon model, unlike vanilla where zero is south
+ * @param bank roll in radians
+ * @param stance the animation that matches the movement
+ */
 record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
     private static final double ACCELERATION = 0.035;
     private static final double BRAKING = 8.0 / (20 * 20);
@@ -72,7 +79,8 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
     }
 
     private static double brakingMargin(FlightGoal goal, Vec3 offset) {
-        // The entity origin is the bottom of the hitbox. Stopping above a lower point misses it.
+        // Braking normally aims to stop slightly short of the goal. When the goal is just below her, use the
+        // full distance so she descends to it instead of stopping above it.
         return offset.y < 0 && offset.length() <= goal.tolerance() ? 0 : goal.tolerance() / 2;
     }
 
@@ -91,7 +99,8 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
         if (distance < 1.0E-4) {
             return 0;
         }
-        // Fly clear of a missed waypoint before turning back, or it can stay inside the turning circle forever.
+        // A waypoint close behind her can be inside her turning circle, so turning toward it would orbit it
+        // forever. Keep flying straight until there is enough distance to turn back.
         if (distance < 2 * MIN_RADIUS && forward(yaw).dot(course) < 0) {
             return 0;
         }
@@ -121,7 +130,6 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
         return turn(next, yaw, headingChange(yaw, course), velocity, lift >= 0 ? DragonStance.FLY : DragonStance.GLIDE);
     }
 
-    /** A fly-through detour can carry a diving dragon through the original hover point. */
     static boolean needsArrivalBrake(Vec3 position, Vec3 velocity, FlightGoal goal) {
         Vec3 remaining = goal.destination().subtract(position);
         double along = remaining.dot(velocity.normalize());
@@ -140,13 +148,13 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
         if (speed <= BRAKING) {
             return Vec3.ZERO;
         }
-        // The brake step removes speed before moving, so sum the remaining speeds for whole ticks.
+        // Each tick of braking reduces her speed first and then moves her at the new speed. Add up those
+        // shrinking movements exactly, because the continuous formula would overestimate the distance.
         double ticks = Math.ceil(speed / BRAKING) - 1;
         double distance = ticks * (speed - BRAKING * (ticks + 1) / 2);
         return velocity.scale(distance / speed);
     }
 
-    /** Backwing into a tight finish without starting another forward turning circle. */
     static FlightStep settle(Vec3 position, Vec3 velocity, float yaw, FlightGoal approach) {
         Vec3 remaining = approach.destination().subtract(position);
         double distance = remaining.length();
@@ -167,13 +175,23 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
         return new FlightStep(next, yaw, 0, DragonStance.BACKWING);
     }
 
+    /**
+     * Moves the dragon's current speed and pitch toward the requested ones, within the limits of one tick.
+     *
+     * <p>Pitch turns gradually without losing speed, which lets her carry momentum out of a dive.
+     *
+     * @param velocity current velocity in the world, in blocks per tick
+     * @param horizontal requested horizontal speed in blocks per tick
+     * @param vertical requested vertical speed in blocks per tick, positive when climbing
+     * @return speeds rather than a direction in the world: x is horizontal speed along her heading, y is vertical
+     *     speed, and z is always zero
+     */
     private static Vec3 accelerate(Vec3 velocity, double horizontal, double vertical) {
         double speed = velocity.length();
         double target = Math.hypot(horizontal, vertical);
         double next = Mth.clamp(target, Math.max(0, speed - BRAKING), speed + ACCELERATION);
         double pitch = Math.atan2(velocity.y, velocity.horizontalDistance());
         double desired = Math.atan2(vertical, horizontal);
-        // Rotate the velocity without throwing away the speed built up during a dive.
         double limit = ACCELERATION / Math.max(speed, ACCELERATION);
         double angle = speed == 0 ? desired : pitch + Mth.clamp(desired - pitch, -limit, limit);
         return new Vec3(next * Math.cos(angle), next * Math.sin(angle), 0);

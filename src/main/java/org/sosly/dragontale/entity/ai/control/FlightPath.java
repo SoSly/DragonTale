@@ -17,19 +17,16 @@ import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonPart;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 
-/** The parent box bounds broad queries. Only a posed part can obstruct a flight. */
 public final class FlightPath {
     private static final double SEGMENT = 12;
     private static final double CONTACT_EPSILON = 1.0E-5;
     private static final double MIN_LOOK_AHEAD = 48;
     private static final double LOOK_AHEAD_TICKS = 64;
-    /** Sensing only. Braking still uses the real stopping distance. */
     static final double MIN_SENSED_STOP = 4;
     private static final float TURN_SAMPLE = 10;
     private static final int ROOM_SAMPLES = 16;
     private static final int ESCAPE_STEP = 2;
     private static final int MAX_ESCAPE = 24;
-    /** Her neck and tail trail through a turn, beyond the pose she starts it in. */
     private static final double TURN_MARGIN = 1;
     private static final List<Vec3> DIRECTIONS = BlockPos.betweenClosedStream(-1, -1, -1, 1, 1, 1)
         .filter(offset -> !offset.equals(BlockPos.ZERO)).map(offset -> Vec3.atLowerCornerOf(offset).normalize()).toList();
@@ -58,7 +55,6 @@ public final class FlightPath {
         broadBounds = volumes.stream().reduce(AABB::minmax).orElseThrow();
     }
 
-    /** The current pose facing another way. Every volume has a square footprint, so only its center moves. */
     private FlightPath turned(float degrees, double margin) {
         var rotated = new ArrayList<AABB>(volumes.size());
         for (AABB volume : volumes) {
@@ -82,7 +78,6 @@ public final class FlightPath {
         return Optional.empty();
     }
 
-    /** The first block her wings, head or tail would swing into while turning on the spot. */
     Optional<BlockPos> turnThreat(float turn) {
         int samples = Mth.ceil(Math.abs(turn) / TURN_SAMPLE);
         for (int i = 1; i <= samples; i++) {
@@ -110,7 +105,6 @@ public final class FlightPath {
         return facings.stream().allMatch(facing -> facing.overlap(point).isEmpty());
     }
 
-    /** The nearest spot with room to turn that she can backwing to as she is, trying straight back first. */
     public Vec3 wayOut() {
         Vec3 back = FlightStep.forward(dragon.getYRot()).scale(-1);
         var directions = new ArrayList<Vec3>();
@@ -134,7 +128,15 @@ public final class FlightPath {
         return overlap(dragon.position()).isPresent() ? untouched : null;
     }
 
-    /** Resolve each axis for all parts before sliding along the next, in vanilla movement order. */
+    /**
+     * Limits a movement so that none of the dragon's posed parts enters terrain or another solid entity.
+     *
+     * <p>Each axis is resolved for every part before moving on to the next, so the whole dragon slides along
+     * a surface together. As in vanilla movement, vertical comes first, then the larger horizontal axis.
+     *
+     * @param movement the requested movement this tick
+     * @return the part of the movement she can make
+     */
     public Vec3 collide(Vec3 movement) {
         if (movement.lengthSqr() == 0) {
             return movement;
@@ -142,7 +144,8 @@ public final class FlightPath {
         AABB sweep = broadBounds.move(dragon.position()).expandTowards(movement);
         var entities = dragon.level().getEntityCollisions(dragon, sweep);
         boolean zFirst = Math.abs(movement.x) < Math.abs(movement.z);
-        // Blocks already inside a box never stop it, so each animation frame could sink her deeper.
+        // Minecraft only stops a box from entering a block, not from moving deeper into one it already overlaps.
+        // An animation can dip a part into the ground, so without this she could sink through it.
         Vec3 supported = movement.y < 0 && restingInTerrain() ? movement.with(Axis.Y, 0) : movement;
         Vec3 allowed = clipAxis(Axis.Y, supported, Vec3.ZERO, entities);
         allowed = clipAxis(zFirst ? Axis.Z : Axis.X, movement, allowed, entities);
@@ -189,7 +192,13 @@ public final class FlightPath {
         return true;
     }
 
-    /** Positions of the dragon's origin that would overlap one of the blocks at this destination. */
+    /**
+     * Finds a block that would overlap the dragon if she were at a point.
+     *
+     * @param point the position to test
+     * @return every origin position where the same part of her would overlap that block, as a box, or empty if
+     *     she fits at the point
+     */
     Optional<AABB> exclusion(Vec3 point) {
         for (AABB volume : volumes) {
             AABB box = volume.move(point).deflate(1.0E-6);
@@ -205,7 +214,6 @@ public final class FlightPath {
         return Optional.empty();
     }
 
-    /** Refine the closest reachable grid point to the actual contact faces. */
     Vec3 approach(Vec3 point, Vec3 target, double step) {
         for (Axis axis : Axis.values()) {
             double distance = Mth.clamp(target.get(axis) - point.get(axis), -step, step);
@@ -239,14 +247,12 @@ public final class FlightPath {
         return heading.scale(MIN_SENSED_STOP);
     }
 
-    /** Collision prediction follows momentum, independently of the route toward the destination. */
     public Optional<BlockPos> evasionThreat() {
         Vec3 braking = sensedStop();
         FlightGoal goal = dragon.flight().goal();
         if (goal == null || goal.arrival() != Arrival.FLY_TO) {
             return collisionAhead(braking.scale(2));
         }
-        // Ignore terrain beyond a planned hover unless momentum will carry her into it.
         double distance = dragon.position().distanceTo(goal.destination());
         double range = Mth.clamp(distance, braking.length(), 2 * braking.length());
         return collisionAhead(braking.normalize().scale(range));
@@ -306,7 +312,8 @@ public final class FlightPath {
             Vec3 end = center.add(step);
             for (var shape : dragon.level().getBlockCollisions(dragon, box.expandTowards(step))) {
                 for (AABB block : shape.toAabbs()) {
-                    // Clip the center against expanded shapes to exclude the corners of a diagonal sweep.
+                    // Growing the block by half the part's size lets the part be treated as a single moving point.
+                    // Testing one box around the whole movement would also hit blocks beside a diagonal path.
                     AABB obstacle = block.inflate(box.getXsize() / 2, box.getYsize() / 2, box.getZsize() / 2);
                     var hit = obstacle.clip(center, end);
                     if (hit.isPresent() && center.distanceToSqr(hit.get()) < nearest) {
@@ -322,7 +329,15 @@ public final class FlightPath {
         return result;
     }
 
-    /** The node is already clear. Check just the slab each volume enters on this cardinal edge. */
+    /**
+     * Checks a movement along one axis from a position where the dragon is already known to fit.
+     *
+     * <p>Only the space each part newly enters is checked, because the route search calls this constantly.
+     *
+     * @param from a position where she fits
+     * @param travel a movement along exactly one axis
+     * @return whether she can make the whole movement
+     */
     boolean clearAxis(Vec3 from, Vec3 travel) {
         for (AABB volume : volumes) {
             AABB entering = volume.move(from).expandTowards(travel).contract(-Math.signum(travel.x) * volume.getXsize(),
