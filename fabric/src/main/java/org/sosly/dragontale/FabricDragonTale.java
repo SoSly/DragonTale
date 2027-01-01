@@ -15,12 +15,16 @@ import org.sosly.dragontale.command.DragonStatusMonitor;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonParts;
 import org.sosly.dragontale.entity.EntityTypes;
+import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 import org.sosly.dragontale.network.DragonStatusPayload;
 
 public final class FabricDragonTale implements ModInitializer {
     @Override
     public void onInitialize() {
         DragonTale.setup();
+        Registry.register(BuiltInRegistries.SENSOR_TYPE, Obstacles.ID, Obstacles.TYPE);
+        Registry.register(BuiltInRegistries.MEMORY_MODULE_TYPE, Obstacles.OBSTRUCTION_ID, Obstacles.OBSTRUCTION);
+        Registry.register(BuiltInRegistries.MEMORY_MODULE_TYPE, Obstacles.DETOUR_ID, Obstacles.DETOUR);
         PayloadTypeRegistry.playS2C().register(DragonStatusPayload.TYPE, DragonStatusPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(server -> DragonStatusMonitor.tick());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> DragonStatusMonitor.clear());

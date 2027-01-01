@@ -7,7 +7,7 @@ import net.minecraft.world.phys.Vec3;
 public record FlightGoal(Vec3 destination, Arrival arrival, double speed, double tolerance, Clearance clearance) {
     public enum Arrival { FLY_TO, FLY_THROUGH }
 
-    public enum Clearance { NORMAL, LOW, COMMAND }
+    public enum Clearance { NORMAL, LOW, COMMAND, CHARGE }
 
     public FlightGoal {
         if (!(speed > 0) || !Double.isFinite(speed) || !(tolerance > 0)) {

@@ -109,12 +109,25 @@ class FlightStepTest {
     }
 
     @Test
+    void cruiseBrakesAtEightBlocksPerSecondSquaredForFortyTicks() {
+        Vec3 velocity = new Vec3(0, 0, -0.8);
+        assertEquals(16, FlightStep.brakingPath(velocity).length(), 0.001);
+        assertEquals(64, FlightStep.brakingPath(velocity.scale(2)).length(), 0.001);
+        assertEquals(144, FlightStep.brakingPath(velocity.scale(3)).length(), 0.001);
+        for (int tick = 1; tick <= 40; tick++) {
+            velocity = FlightStep.brake(velocity, 0).velocity();
+            assertEquals(0.8 - tick * 0.02, velocity.length(), 0.0001);
+        }
+        assertEquals(Vec3.ZERO, velocity);
+    }
+
+    @Test
     void kineticDamageUsesOnlyHorizontalSpeedLostAfterBraking() {
         Vec3 velocity = new Vec3(0.6, 0, -0.8);
         assertEquals(1, FlightControl.kineticDamage(velocity, new Vec3(0.6, 0, 0)), 0.001);
         assertEquals(0, FlightControl.kineticDamage(new Vec3(0.3, -3, 0), Vec3.ZERO));
         var brake = FlightStep.brake(velocity, 0);
         assertEquals(DragonStance.BACKWING, brake.stance());
-        assertEquals(6.35, FlightControl.kineticDamage(brake.velocity(), Vec3.ZERO), 0.001);
+        assertEquals(6.8, FlightControl.kineticDamage(brake.velocity(), Vec3.ZERO), 0.001);
     }
 }

@@ -8,6 +8,7 @@ import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import java.util.Collection;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Unit;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
@@ -36,6 +37,13 @@ final class BehaviorCommand {
             behavior.startCommanded(dragon, input.resolve(context, dragon));
             return Component.translatable("commands.dragontale.do.started", behavior.debugString());
         });
+    }
+
+    static Unit requireFlightPath(CommandContext<CommandSourceStack> context, BaseDragon dragon) throws CommandSyntaxException {
+        if (dragon.flight().pathTarget() == null) {
+            throw MISSING.create("flight path");
+        }
+        return Unit.INSTANCE;
     }
 
     static <T> T require(BaseDragon dragon, MemoryModuleType<T> memory, String name) throws CommandSyntaxException {

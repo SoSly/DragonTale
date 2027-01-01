@@ -17,6 +17,7 @@ import org.sosly.dragontale.command.DragonCommands;
 import org.sosly.dragontale.command.DragonStatusMonitor;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.EntityTypes;
+import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 import org.sosly.dragontale.network.DragonStatusPayload;
 
 @Mod(DragonTale.MOD_ID)
@@ -28,6 +29,13 @@ public final class NeoForgeDragonTale {
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> DragonStatusMonitor.tick());
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> DragonStatusMonitor.clear());
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> DragonCommands.register(event.getDispatcher()));
+        bus.addListener((RegisterEvent event) -> {
+            event.register(Registries.SENSOR_TYPE, registry -> registry.register(Obstacles.ID, Obstacles.TYPE));
+            event.register(Registries.MEMORY_MODULE_TYPE, registry -> {
+                registry.register(Obstacles.OBSTRUCTION_ID, Obstacles.OBSTRUCTION);
+                registry.register(Obstacles.DETOUR_ID, Obstacles.DETOUR);
+            });
+        });
         if (!FMLEnvironment.production) {
             bus.addListener((RegisterEvent event) -> event.register(Registries.ENTITY_TYPE, registry ->
                 registry.register(EntityTypes.TEST_DRAGON_ID, EntityTypes.TEST_DRAGON)));

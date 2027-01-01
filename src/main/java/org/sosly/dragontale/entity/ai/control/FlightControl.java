@@ -7,6 +7,8 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
+import org.sosly.dragontale.entity.ai.control.FlightGoal.Clearance;
+import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 import org.sosly.dragontale.entity.animation.DragonStance;
 import org.sosly.dragontale.entity.animation.pose.Backwing;
 
@@ -14,16 +16,33 @@ public final class FlightControl {
     private static final int MAX_HOVER = 3 * Backwing.CYCLE_TICKS;
     private static final int STUN_TICKS = 60;
     private static final double RECOVERY_LIFT = 0.16;
+    private static final float PIVOT_DEGREES = 5;
+    private static final double BACKWING_SPEED = 0.2;
+    private static final double GLIDE_LOOK_AHEAD = 48;
+    private static final double CONTACT_TOLERANCE = 0.1;
+
+    private enum RouteState { CLEAR, SEARCHING, BLOCKED }
+
     private final BaseDragon dragon;
+    private final FlightPlanner planner = new FlightPlanner();
     private FlightGoal goal;
+    private FlightGoal course;
+    private FlightGoal approach;
+    private Vec3 glideTarget;
+    private RouteState route = RouteState.CLEAR;
     private int hovering;
     private int stunned;
     private boolean recovering;
     private boolean pullingUp;
-    private boolean blocked;
+    private int pivotTicks;
+    private float initialYaw;
 
     public FlightControl(BaseDragon dragon) {
         this.dragon = dragon;
+    }
+
+    public FlightPlanner planner() {
+        return planner;
     }
 
     public FlightGoal goal() {
@@ -34,20 +53,88 @@ public final class FlightControl {
         if (isStunned()) {
             return;
         }
+        planner.cancel();
+        clearAvoidance();
         goal = request;
+        pivotTicks = 0;
         hovering = 0;
         pullingUp = false;
     }
 
     public void cancel(FlightGoal request) {
         if (goal == request) {
+            pivotTicks = 0;
             goal = null;
+            planner.cancel();
+            clearAvoidance();
         }
     }
 
-    /** Called by obstacle avoidance on each tick without a navigable detour. */
+    public Vec3 pathTarget() {
+        if (isStunned() || recovering || hovering > 0 && goal == null && route != RouteState.BLOCKED) {
+            return null;
+        }
+        if (glideTarget != null) {
+            return glideTarget;
+        }
+        if (goal == null) {
+            if (dragon.onGround() || dragon.isFrozen() || dragon.commandedPose().isPresent()) {
+                return null;
+            }
+            Vec3 motion = dragon.getDeltaMovement();
+            Vec3 heading = motion.lengthSqr() > 0 ? motion.normalize() : FlightStep.forward(dragon.getYRot());
+            return dragon.position().add(heading.scale(GLIDE_LOOK_AHEAD));
+        }
+        return goal.destination();
+    }
+
+    public void approach(Vec3 point) {
+        if (approach == null || !approach.destination().equals(point)) {
+            approach = new FlightGoal(point, Arrival.FLY_TO, goal.speed(), CONTACT_TOLERANCE, Clearance.COMMAND);
+        }
+        dragon.getBrain().eraseMemory(Obstacles.DETOUR);
+        route = RouteState.CLEAR;
+    }
+
+    public void avoid(Vec3 target, Vec3 waypoint) {
+        approach = null;
+        if (goal == null) {
+            glideTarget = target;
+        }
+        route = RouteState.CLEAR;
+        dragon.getBrain().setMemory(Obstacles.DETOUR, waypoint);
+    }
+
+    public void clearAvoidance() {
+        planner.releaseResult();
+        approach = null;
+        glideTarget = null;
+        route = RouteState.CLEAR;
+        dragon.getBrain().eraseMemory(Obstacles.OBSTRUCTION);
+        dragon.getBrain().eraseMemory(Obstacles.DETOUR);
+    }
+
+    public boolean awaitingRoute() {
+        return route != RouteState.CLEAR;
+    }
+
+    public boolean routeBlocked(FlightGoal request) {
+        return route == RouteState.BLOCKED && goal == request;
+    }
+
+    public void continueDuringSearch() {
+        resetCourse(RouteState.SEARCHING);
+    }
+
     public void reportBlockedRoute() {
-        blocked = true;
+        resetCourse(RouteState.BLOCKED);
+    }
+
+    private void resetCourse(RouteState state) {
+        route = state;
+        approach = null;
+        pivotTicks = 0;
+        dragon.getBrain().eraseMemory(Obstacles.DETOUR);
     }
 
     public boolean isStunned() {
@@ -66,24 +153,23 @@ public final class FlightControl {
     }
 
     public boolean isFlying() {
-        return goal != null || hovering > 0 || blocked || recovering || !dragon.onGround();
+        return goal != null || hovering > 0 || route != RouteState.CLEAR || recovering || !dragon.onGround();
     }
 
     public void tick() {
+        planner.advance(dragon.level().getGameTime());
         Vec3 from = dragon.position();
+        course = currentCourse();
         FlightStep step = nextStep();
         move(step);
-        if (blocked && step.stance() == DragonStance.BACKWING && step.velocity().lengthSqr() == 0) {
-            hover();
-        }
-        blocked = false;
-        if (goal == null || !goal.reached(from, dragon.position(), step.velocity())) {
+        FlightGoal arrival = approach == null ? goal : approach;
+        if (arrival == null || !arrival.reached(from, dragon.position(), step.velocity())) {
             return;
         }
         if (goal.arrival() == Arrival.FLY_TO) {
             hover();
         }
-        goal = null;
+        cancel(goal);
     }
 
     private void hover() {
@@ -111,6 +197,18 @@ public final class FlightControl {
         }
     }
 
+    public FlightGoal currentCourse() {
+        if (approach != null) {
+            return approach;
+        }
+        if (!dragon.getBrain().hasMemoryValue(Obstacles.DETOUR)) {
+            return goal;
+        }
+        Vec3 waypoint = dragon.getBrain().getMemory(Obstacles.DETOUR).orElseThrow();
+        double speed = goal == null ? dragon.cruisingSpeed() : goal.speed();
+        return new FlightGoal(waypoint, Arrival.FLY_THROUGH, speed, 1, Clearance.COMMAND);
+    }
+
     private FlightStep nextStep() {
         Vec3 velocity = dragon.getDeltaMovement();
         float yaw = dragon.getYRot();
@@ -119,10 +217,26 @@ public final class FlightControl {
             Vec3 lift = new Vec3(velocity.x, Math.min(0, velocity.y + RECOVERY_LIFT), velocity.z);
             return new FlightStep(lift, yaw, 0, DragonStance.FLY);
         }
-        if (blocked && velocity.lengthSqr() > 0) {
+        if (route == RouteState.BLOCKED || new FlightPath(dragon).mustBrake()) {
+            return brakeForObstacle();
+        }
+        // Finish braking inside the arrival area rather than dodging a block beyond the stop.
+        if (approach == null && goal != null && goal.arrival() == Arrival.FLY_TO && goal.contains(dragon.position())) {
             return FlightStep.brake(velocity, yaw);
         }
-        if (hovering > 0 && (blocked || goal == null)) {
+        if (route == RouteState.SEARCHING) {
+            DragonStance stance = velocity.lengthSqr() == 0 ? DragonStance.HOVER : DragonStance.GLIDE;
+            return new FlightStep(velocity, yaw, 0, stance);
+        }
+        if (approach != null && approach.destination().distanceTo(dragon.position()) <= FlightStep.MIN_RADIUS) {
+            pivotTicks = 0;
+            FlightStep step = FlightStep.settle(dragon.position(), velocity, yaw, approach);
+            return FlightClearance.obstructed(dragon, step.velocity()) ? FlightStep.brake(velocity, yaw) : step;
+        }
+        if (course != null && (pivotTicks > 0 || velocity.lengthSqr() == 0 && needsPivot(yaw))) {
+            return pivot(yaw);
+        }
+        if (hovering > 0 && course == null) {
             hovering--;
             return new FlightStep(Vec3.ZERO, yaw, 0, DragonStance.HOVER);
         }
@@ -130,15 +244,69 @@ public final class FlightControl {
         return followCourse(velocity, yaw);
     }
 
+    public boolean needsDepartureHeading(Vec3 waypoint) {
+        if (dragon.getDeltaMovement().lengthSqr() != 0) {
+            return false;
+        }
+        Vec3 forward = FlightStep.forward(dragon.getYRot());
+        return forward.dot(waypoint.subtract(dragon.position())) < 0 || departureBlocked(forward);
+    }
+
+    private boolean departureBlocked(Vec3 forward) {
+        return FlightClearance.obstructed(dragon, forward.scale(FlightStep.MIN_RADIUS));
+    }
+
+    private boolean needsPivot(float yaw) {
+        if (course.contains(dragon.position())) {
+            return false;
+        }
+        Vec3 offset = course.destination().subtract(dragon.position());
+        if (offset.horizontalDistance() < 1.0E-4 || Math.abs(turnToGoal(yaw)) < 0.01F) {
+            return false;
+        }
+        return course != goal || departureBlocked(FlightStep.forward(yaw));
+    }
+
+    private float turnToGoal(float yaw) {
+        Vec3 offset = course.destination().subtract(dragon.position());
+        return Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(offset.x, -offset.z)) - yaw);
+    }
+
+    private FlightStep pivot(float yaw) {
+        if (pivotTicks == 0) {
+            initialYaw = yaw;
+        }
+        float turn = turnToGoal(yaw);
+        float heading = yaw + Mth.clamp(turn, -PIVOT_DEGREES, PIVOT_DEGREES);
+        if (Math.abs(turn) <= PIVOT_DEGREES) {
+            pivotTicks = 0;
+            return new FlightStep(Vec3.ZERO, heading, 0, DragonStance.BACKWING);
+        }
+        pivotTicks++;
+        return new FlightStep(backwing(), heading, 0, DragonStance.BACKWING);
+    }
+
+    private Vec3 backwing() {
+        if (course != goal || pivotTicks >= Backwing.CYCLE_TICKS) {
+            return Vec3.ZERO;
+        }
+        double speed = BACKWING_SPEED * Math.sin(Math.PI * pivotTicks / Backwing.CYCLE_TICKS);
+        Vec3 retreat = FlightStep.forward(initialYaw).scale(-speed);
+        return FlightClearance.obstructed(dragon, retreat) ? Vec3.ZERO : retreat;
+    }
+
     private FlightStep followCourse(Vec3 velocity, float yaw) {
-        FlightClearance space = FlightClearance.sample(dragon, goal);
+        FlightClearance space = FlightClearance.sample(dragon, course);
         pullingUp = dragon.getY() < space.floor() + (pullingUp ? 5 : 1);
-        FlightStep step = goal == null
+        return course == null
             ? FlightStep.glide(velocity, yaw, dragon.cruisingSpeed(), dragon.getY(), space, pullingUp)
-            : FlightStep.steer(dragon.position(), velocity, yaw, goal, space);
-        if (FlightClearance.obstructed(dragon, step.brakingPath())) {
-            blocked = true;
-            return FlightStep.brake(velocity, yaw);
+            : FlightStep.steer(dragon.position(), velocity, yaw, course, space);
+    }
+
+    private FlightStep brakeForObstacle() {
+        FlightStep step = FlightStep.brake(dragon.getDeltaMovement(), dragon.getYRot());
+        if (goal != null && step.velocity().lengthSqr() == 0) {
+            return new FlightStep(Vec3.ZERO, step.yaw(), 0, DragonStance.HOVER);
         }
         return step;
     }
@@ -152,6 +320,9 @@ public final class FlightControl {
         dragon.getNavigation().stop();
         dragon.clearCommandedPose();
         goal = null;
+        planner.cancel();
+        clearAvoidance();
+        pivotTicks = 0;
         hovering = 0;
         recovering = false;
         stunned = STUN_TICKS;
@@ -165,17 +336,30 @@ public final class FlightControl {
     }
 
     public void save(CompoundTag tag) {
+        if (pivotTicks > 0) {
+            tag.putInt("PivotTicks", pivotTicks);
+            tag.putFloat("PivotYaw", initialYaw);
+        }
         tag.putInt("StunTicks", stunned);
         tag.putInt("HoverTicks", hovering);
         tag.putBoolean("ArrestingFall", recovering);
     }
 
     public void load(CompoundTag tag) {
+        planner.cancel();
         goal = null;
-        blocked = false;
+        pivotTicks = 0;
+        clearAvoidance();
         pullingUp = false;
         stunned = Mth.clamp(tag.getInt("StunTicks"), 0, STUN_TICKS);
         hovering = Mth.clamp(tag.getInt("HoverTicks"), 0, MAX_HOVER);
         recovering = tag.getBoolean("ArrestingFall");
+    }
+
+    public void restorePivot(CompoundTag tag) {
+        if (goal != null) {
+            pivotTicks = tag.getInt("PivotTicks");
+            initialYaw = tag.getFloat("PivotYaw");
+        }
     }
 }

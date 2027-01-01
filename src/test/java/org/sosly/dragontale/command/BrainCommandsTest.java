@@ -20,6 +20,7 @@ import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestion;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,10 +33,12 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.selector.options.EntitySelectorOptions;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.ServerScoreboard;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.profiling.InactiveProfiler;
@@ -55,6 +58,7 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,6 +69,7 @@ import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
 import org.sosly.dragontale.entity.ai.behavior.TestAnimations;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 import org.sosly.dragontale.entity.ai.sensing.DragonSensor;
+import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 import org.sosly.dragontale.entity.animation.DragonStance;
 
 class BrainCommandsTest {
@@ -185,11 +190,15 @@ class BrainCommandsTest {
         @Override
         protected Brain.Provider<BaseDragon> brainProvider() {
             return Brain.provider(List.of(MemoryModuleType.LAST_SLEPT, MemoryModuleType.IS_PANICKING,
-                MemoryModuleType.NEAREST_BED, MemoryModuleType.ATTACK_TARGET), List.of(FixtureSensor.TYPE));
+                MemoryModuleType.NEAREST_BED, MemoryModuleType.ATTACK_TARGET), List.of(FixtureSensor.TYPE, Obstacles.TYPE));
         }
 
         void tickBrain() {
             customServerAiStep();
+        }
+
+        void fly() {
+            super.travel(Vec3.ZERO);
         }
 
         @Override
@@ -294,6 +303,173 @@ class BrainCommandsTest {
     }
 
     @Test
+    void frozenCommandAbandonsAStalledFlightAfterExactlyOneHundredTicks() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        dragon.freeze();
+        production.execute("dragontale do @s fly_to ~ ~ ~100", operator);
+        var original = dragon.flight().goal();
+        for (int tick = 1; tick <= 100; tick++) {
+            assertEquals(original, dragon.flight().goal());
+            dragon.flight().avoid(original.destination(), new Vec3(tick, 0, -10));
+            dragon.tick();
+        }
+        assertNull(dragon.flight().goal());
+        assertFalse(brain.hasMemoryValue(Obstacles.DETOUR));
+        assertTrue(dragon.isFrozen());
+        assertTrue(dragon.isHoldingPose());
+    }
+
+    @Test
+    void flightTimeoutCountsTravelAlongADetourAndThenTowardTheGoal() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        dragon.freeze();
+        production.execute("dragontale do @s fly_through ~ ~ ~100", operator);
+        var original = dragon.flight().goal();
+        dragon.flight().avoid(original.destination(), new Vec3(0, 0, -80));
+        for (int tick = 1; tick <= 140; tick++) {
+            dragon.setPos(0, 0, -tick * 0.5);
+            dragon.tick();
+        }
+        assertEquals(original, dragon.flight().goal());
+        dragon.flight().clearAvoidance();
+        for (int tick = 1; tick <= 160; tick++) {
+            dragon.setPos(0, 0, -70 + tick * 0.5);
+            dragon.tick();
+        }
+        assertEquals(original, dragon.flight().goal());
+    }
+
+    @Test
+    void circlingAndRepeatedSearchesDoNotRenewTheFlightAfterReload() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        dragon.setPos(0, 100, 20);
+        production.execute("dragontale do @s fly_through 0.0 100 0.0", operator);
+        for (int tick = 0; tick < 70; tick++) {
+            dragon.setPos(20 * Math.sin(tick), 100, 20 * Math.cos(tick));
+            dragon.flight().continueDuringSearch();
+            dragon.tickBrain();
+        }
+        CompoundTag saved = new CompoundTag();
+        dragon.addAdditionalSaveData(saved);
+        var restored = new FixtureDragon(level);
+        restored.setPos(0, 100, 20);
+        restored.readAdditionalSaveData(saved);
+        for (int tick = 0; tick < 29; tick++) {
+            restored.tickBrain();
+        }
+        assertEquals(dragon.flight().goal(), restored.flight().goal());
+        restored.tickBrain();
+        assertNull(restored.flight().goal());
+    }
+
+    @Test
+    void stoppedDragonCompletesALongSearchEvenWhenLocalAvoidanceLosesSightOfTheWall() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        when(level.getChunkSource()).thenReturn(mock(ServerChunkCache.class));
+        when(level.getChunkSource().hasChunk(anyInt(), anyInt())).thenReturn(true);
+        when(level.getMaxBuildHeight()).thenReturn(320);
+        var cave = List.of(new AABB(-200, 0, -200, 200, 88, 200), new AABB(-200, 120, -200, 200, 160, 200),
+            new AABB(-48, 88, -24, 48, 120, -20), new AABB(-48, 88, -20, -44, 120, 44),
+            new AABB(44, 88, -20, 48, 120, 44));
+        when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
+            AABB box = call.getArgument(1);
+            return cave.stream().filter(box::intersects).map(Shapes::create).toList();
+        });
+        dragon.setPos(0, 100, 0);
+        dragon.setYRot(0);
+        dragon.noPhysics = true;
+        dragon.freeze();
+        production.execute("dragontale do @s fly_to 0.0 100 -60.0", operator);
+        var original = dragon.flight().goal();
+        int tick = 0;
+        while (!brain.hasMemoryValue(Obstacles.DETOUR) && tick < 260) {
+            when(level.getGameTime()).thenReturn((long) ++tick);
+            if (tick % 30 == 0) {
+                brain.eraseMemory(Obstacles.OBSTRUCTION);
+            }
+            dragon.tick();
+            dragon.fly();
+            dragon.setPos(0, 100, 0);
+            dragon.setDeltaMovement(Vec3.ZERO);
+            assertEquals(original, dragon.flight().goal(), "Flight lost at tick " + tick);
+        }
+        assertTrue(tick > 100);
+        assertTrue(brain.getMemory(Obstacles.DETOUR).orElseThrow().z > 0);
+        assertFalse(dragon.flight().planner().searching());
+        for (; tick < 800 && dragon.flight().goal() != null; tick++) {
+            when(level.getGameTime()).thenReturn((long) tick + 1);
+            dragon.tick();
+            dragon.fly();
+        }
+        assertNull(dragon.flight().goal());
+        assertTrue(dragon.position().distanceTo(original.destination()) <= original.tolerance(), "Stopped at " + dragon.position());
+    }
+
+    @Test
+    void frozenFlightAutomaticallyDetoursAndReleasesBothMemoriesAsSoonAsThePillarDisappears() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        when(level.getChunkSource()).thenReturn(mock(ServerChunkCache.class));
+        when(level.getChunkSource().hasChunk(anyInt(), anyInt())).thenReturn(true);
+        when(level.getMaxBuildHeight()).thenReturn(320);
+        var terrain = new ArrayList<AABB>();
+        terrain.add(new AABB(6, 80, -33, 7, 150, -32));
+        when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
+            AABB box = call.getArgument(1);
+            return terrain.stream().filter(box::intersects).map(Shapes::create).toList();
+        });
+        dragon.noPhysics = true;
+        dragon.setPos(0, 100, 0);
+        dragon.setYRot(0);
+        dragon.freeze();
+        production.execute("dragontale do @s fly_through 0.0 100 -65.0", operator);
+        var original = dragon.flight().goal();
+        assertEquals(1, production.execute("dragontale sense @s obstacles", operator));
+        assertTrue(brain.hasMemoryValue(Obstacles.OBSTRUCTION));
+        assertFalse(brain.hasMemoryValue(Obstacles.DETOUR));
+        for (int tick = 1; tick <= 80 && !brain.hasMemoryValue(Obstacles.DETOUR); tick++) {
+            when(level.getGameTime()).thenReturn((long) tick);
+            dragon.tick();
+            dragon.fly();
+        }
+        assertTrue(brain.hasMemoryValue(Obstacles.DETOUR));
+        assertEquals(original, dragon.flight().goal());
+        assertTrue(dragon.isFrozen());
+        assertEquals(1, production.execute("dragontale memory @s get detour", operator));
+        assertEquals(1, production.execute("dragontale do @s avoid_obstacles", operator));
+        assertEquals(original, dragon.flight().goal());
+        terrain.clear();
+        when(level.getGameTime()).thenReturn(81L);
+        dragon.tick();
+        dragon.fly();
+        assertFalse(brain.hasMemoryValue(Obstacles.OBSTRUCTION));
+        assertFalse(brain.hasMemoryValue(Obstacles.DETOUR));
+        assertEquals(original, dragon.flight().goal());
+        assertTrue(dragon.isFrozen());
+    }
+
+    @Test
+    void obstacleDebugCommandsUseTheDragonsOwnBrain() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        dragon.freeze();
+        assertThrows(CommandSyntaxException.class, () -> production.execute("dragontale do @s avoid_obstacles", operator));
+        assertEquals(1, production.execute("dragontale memory @s set obstruction 1 2 3", operator));
+        assertEquals(new BlockPos(1, 2, 3), brain.getMemory(Obstacles.OBSTRUCTION).orElseThrow());
+        assertEquals(1, production.execute("dragontale memory @s set detour ~1 ~2 ~3 10", operator));
+        assertEquals(new Vec3(1, 2, 3), brain.getMemory(Obstacles.DETOUR).orElseThrow());
+        assertEquals(10, brain.getTimeUntilExpiry(Obstacles.DETOUR));
+        assertEquals(1, production.execute("dragontale sense @s obstacles", operator));
+        assertFalse(brain.hasMemoryValue(Obstacles.OBSTRUCTION));
+        assertFalse(brain.hasMemoryValue(Obstacles.DETOUR));
+        assertTrue(dragon.isFrozen());
+    }
+
+    @Test
     void commandedDescentMovesTheHeadAndTailWithTheRenderedDive() throws CommandSyntaxException {
         var production = new CommandDispatcher<CommandSourceStack>();
         DragonCommands.register(production);
@@ -314,6 +490,49 @@ class BrainCommandsTest {
         dragon.commandPose(DragonStance.FLY);
         dragon.tick();
         assertEquals(DragonStance.FLY.sample(1), dragon.animation().frame(1));
+    }
+
+    @Test
+    void frozenDragonEscapesTheCliffAndResumesTheSamePivotAfterReload() throws CommandSyntaxException {
+        var production = new CommandDispatcher<CommandSourceStack>();
+        DragonCommands.register(production);
+        dragon.setPos(-172.987, 82.996, -293.49);
+        dragon.setYRot(294.91F);
+        dragon.noPhysics = true;
+        AABB cliff = new AABB(-200, 60, -310, -181, 120, -280);
+        when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
+            AABB bounds = call.getArgument(1);
+            return bounds.intersects(cliff) ? List.of(Shapes.create(cliff)) : List.of();
+        });
+        dragon.freeze();
+        production.execute("dragontale do @s fly_to -140.746 95.741 -265.584", operator);
+        var goal = dragon.flight().goal();
+        for (int i = 0; i < 12; i++) {
+            dragon.tick();
+            dragon.flight().tick();
+        }
+        assertTrue(dragon.isFrozen());
+        assertTrue(dragon.getX() > -172);
+        assertEquals(234.91F, dragon.getYRot(), 0.001);
+        CompoundTag saved = new CompoundTag();
+        dragon.addAdditionalSaveData(saved);
+        var restored = new FixtureDragon(level);
+        restored.noPhysics = true;
+        restored.setPos(dragon.position());
+        restored.setYRot(dragon.getYRot());
+        restored.setDeltaMovement(dragon.getDeltaMovement());
+        restored.readAdditionalSaveData(saved);
+        for (int i = 0; i < 120 && dragon.flight().goal() != null; i++) {
+            dragon.tick();
+            dragon.flight().tick();
+            restored.flight().tick();
+            assertEquals(dragon.position(), restored.position());
+        }
+        dragon.tick();
+        assertTrue(dragon.position().distanceTo(goal.destination()) <= goal.tolerance());
+        assertNull(dragon.flight().goal());
+        assertTrue(dragon.isHoldingPose());
+        assertTrue(dragon.isFrozen());
     }
 
     @Test

@@ -31,9 +31,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.DragonTale;
+import org.sosly.dragontale.entity.ai.behavior.AvoidObstacles;
 import org.sosly.dragontale.entity.ai.behavior.DragonBehavior;
 import org.sosly.dragontale.entity.ai.behavior.Fly;
 import org.sosly.dragontale.entity.ai.control.FlightControl;
+import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 import org.sosly.dragontale.entity.animation.DragonAnimation;
 import org.sosly.dragontale.entity.animation.DragonStance;
 
@@ -53,6 +55,7 @@ public abstract class BaseDragon extends Mob {
     private static final EntityDataAccessor<Boolean> LEVEL_WINGS = SynchedEntityData.defineId(BaseDragon.class, EntityDataSerializers.BOOLEAN);
     private final FlightControl flight = new FlightControl(this);
     private Fly fly;
+    private AvoidObstacles avoidance;
     private boolean frozen;
     private boolean holdingStill;
     private DragonPose commandedPose;
@@ -73,14 +76,15 @@ public abstract class BaseDragon extends Mob {
 
     @Override
     protected Brain.Provider<BaseDragon> brainProvider() {
-        return Brain.provider(List.of(), List.of());
+        return Brain.provider(List.of(), List.of(Obstacles.TYPE));
     }
 
     @Override
     protected Brain<BaseDragon> makeBrain(Dynamic<?> dynamic) {
         Brain<BaseDragon> brain = brainProvider().makeBrain(dynamic);
         fly = new Fly();
-        brain.addActivity(Activity.CORE, 0, ImmutableList.of(fly));
+        avoidance = new AvoidObstacles();
+        brain.addActivity(Activity.CORE, 0, ImmutableList.of(fly, avoidance));
         registerBrainGoals(brain);
         return brain;
     }
@@ -268,6 +272,7 @@ public abstract class BaseDragon extends Mob {
             return;
         }
         if (isEffectiveAi() && !(commandedPose instanceof DragonStance) && flight.isFlying()) {
+            avoidance.beforeFlight((ServerLevel) level(), this);
             flight.tick();
             return;
         }

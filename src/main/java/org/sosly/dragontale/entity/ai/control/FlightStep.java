@@ -9,8 +9,8 @@ import org.sosly.dragontale.entity.animation.DragonStance;
 /** One server tick, with velocity in blocks per tick and yaw in the dragon model's convention (north at zero). */
 record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
     private static final double ACCELERATION = 0.035;
-    private static final double BRAKING = 0.065;
-    private static final double MIN_RADIUS = 8;
+    private static final double BRAKING = 8.0 / (20 * 20);
+    static final double MIN_RADIUS = 8;
     private static final double CRUISE_RADIUS = 17;
     private static final double LATERAL_ACCELERATION = Mth.square(BaseDragon.DEFAULT_CRUISE_SPEED / 20) / CRUISE_RADIUS;
     private static final double BANK_RESPONSE = 0.075;
@@ -34,7 +34,7 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
         Vec3 direction = offset.normalize().scale(speed);
         double vertical = verticalSpeed(direction.y, position.y, space, speed);
         double horizontal = Math.min(direction.horizontalDistance(), Math.sqrt(Math.max(0, speed * speed - vertical * vertical)));
-        Vec3 next = accelerate(velocity, horizontal, vertical, braking ? BRAKING : ACCELERATION);
+        Vec3 next = accelerate(velocity, horizontal, vertical);
         return turn(next, yaw, desired, velocity, braking ? DragonStance.BACKWING : DragonStance.FLY);
     }
 
@@ -91,25 +91,39 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
     static FlightStep glide(Vec3 velocity, float yaw, double cruise, double y, FlightClearance space, boolean climb) {
         double lift = verticalSpeed(climb ? 0.4 : -GLIDE_SINK, y, space, 0.4);
         Vec3 course = forward(yaw).scale(STEERING_DISTANCE).add(space.sideways());
-        Vec3 next = accelerate(velocity, cruise / 20, lift, ACCELERATION);
+        Vec3 next = accelerate(velocity, cruise / 20, lift);
         return turn(next, yaw, headingChange(yaw, course), velocity, lift >= 0 ? DragonStance.FLY : DragonStance.GLIDE);
     }
 
-    Vec3 brakingPath() {
-        double speed = velocity.length();
-        double stoppingTicks = 1 + speed / (2 * BRAKING);
-        return velocity.scale(Math.min(stoppingTicks, FlightClearance.MAX_LOOK_AHEAD / Math.max(1, speed)));
+    static Vec3 brakingPath(Vec3 velocity) {
+        return velocity.scale(velocity.length() / (2 * BRAKING));
+    }
+
+    /** Backwing into a tight finish without starting another forward turning circle. */
+    static FlightStep settle(Vec3 position, Vec3 velocity, float yaw, FlightGoal approach) {
+        Vec3 remaining = approach.destination().subtract(position);
+        double distance = remaining.length();
+        if (distance <= approach.tolerance()) {
+            return brake(velocity, yaw);
+        }
+        double speed = Math.min(approach.speed() / 20, Math.sqrt(2 * BRAKING * distance + BRAKING * BRAKING) - BRAKING);
+        Vec3 desired = remaining.scale(speed / distance);
+        Vec3 change = desired.subtract(velocity);
+        double rate = speed < velocity.length() ? BRAKING : ACCELERATION;
+        Vec3 next = change.length() <= rate ? desired : velocity.add(change.normalize().scale(rate));
+        return new FlightStep(next, yaw, 0, DragonStance.BACKWING);
     }
 
     static FlightStep brake(Vec3 velocity, float yaw) {
         double speed = velocity.length();
-        Vec3 next = speed <= BRAKING ? Vec3.ZERO : velocity.scale(1 - BRAKING / speed);
+        Vec3 next = speed <= BRAKING + 1.0E-9 ? Vec3.ZERO : velocity.scale(1 - BRAKING / speed);
         return new FlightStep(next, yaw, 0, DragonStance.BACKWING);
     }
 
-    private static Vec3 accelerate(Vec3 velocity, double horizontal, double vertical, double rate) {
+    private static Vec3 accelerate(Vec3 velocity, double horizontal, double vertical) {
         Vec3 current = new Vec3(velocity.horizontalDistance(), velocity.y, 0);
         Vec3 target = new Vec3(horizontal, vertical, 0);
+        double rate = target.lengthSqr() < current.lengthSqr() - 1.0E-9 ? BRAKING : ACCELERATION;
         Vec3 change = target.subtract(current);
         if (change.length() <= rate) {
             return target;

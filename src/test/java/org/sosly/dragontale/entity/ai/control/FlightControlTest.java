@@ -6,19 +6,25 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.Arrays;
+import java.util.List;
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageSources;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -29,6 +35,7 @@ import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.DragonHitbox;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Clearance;
+import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 import org.sosly.dragontale.entity.animation.pose.Backwing;
 
 class FlightControlTest {
@@ -47,11 +54,12 @@ class FlightControlTest {
 
         @Override
         public void move(MoverType type, Vec3 movement) {
-            horizontalCollision = wall;
-            if (wall) {
-                setDeltaMovement(movement.multiply(0, 1, 0));
-            }
-            setPos(position().add(getDeltaMovement()));
+            Vec3 allowed = Entity.collideBoundingBox(this, movement, getBoundingBox(), level(), List.of());
+            horizontalCollision = wall || allowed.x != movement.x || allowed.z != movement.z;
+            verticalCollision = allowed.y != movement.y;
+            setDeltaMovement(wall || allowed.x != movement.x ? 0 : movement.x, verticalCollision ? 0 : movement.y,
+                wall || allowed.z != movement.z ? 0 : movement.z);
+            setPos(position().add(allowed));
         }
 
         @Override
@@ -70,7 +78,11 @@ class FlightControlTest {
     @BeforeEach
     void setup() {
         when(level.getRandom()).thenReturn(RandomSource.create(1));
+        when(level.getWorldBorder()).thenReturn(mock(WorldBorder.class));
         when(level.damageSources()).thenReturn(mock(DamageSources.class));
+        when(level.getChunkSource()).thenReturn(mock(ServerChunkCache.class));
+        when(level.getChunkSource().hasChunk(anyInt(), anyInt())).thenReturn(true);
+        when(level.getMaxBuildHeight()).thenReturn(320);
         dragon = new Dragon(level);
         dragon.setPos(0, 100, 0);
         dragon.setYRot(0);
@@ -132,7 +144,7 @@ class FlightControlTest {
 
     @Test
     void blockedRouteBrakesImmediatelyAndHarmlessContactDoesNotStun() {
-        dragon.setDeltaMovement(0, 0, -0.35);
+        dragon.setDeltaMovement(0, 0, -0.31);
         dragon.wall = true;
         flight.reportBlockedRoute();
         flight.tick();
@@ -189,7 +201,7 @@ class FlightControlTest {
         flight.reportBlockedRoute();
         flight.tick();
         dragon.wall = false;
-        assertEquals(6.35, dragon.damage, 0.001);
+        assertEquals(6.8, dragon.damage, 0.001);
         assertTrue(flight.isStunned());
         assertNull(flight.goal());
     }
@@ -212,10 +224,10 @@ class FlightControlTest {
     }
 
     private void terrain(AABB... blocks) {
-        when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
+        doAnswer(call -> {
             AABB bounds = call.getArgument(1);
             return Arrays.stream(blocks).filter(bounds::intersects).map(Shapes::create).toList();
-        });
+        }).when(level).getBlockCollisions(any(), any());
     }
 
     @Test
@@ -258,6 +270,402 @@ class FlightControlTest {
         assertTrue(dragon.getZ() <= -58);
     }
 
+    private void navigate(int tick) {
+        when(level.getGameTime()).thenReturn((long) tick);
+        dragon.travel(Vec3.ZERO);
+    }
+
+    @Test
+    void slowDepartureDoesNotPivotForADistantPillar() {
+        terrain(new AABB(-2, 0, -43, 2, 200, -41));
+        flight.follow(new FlightGoal(new Vec3(0, 100, -100), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND));
+        for (int tick = 0; tick < 10; tick++) {
+            Obstacles.detect(dragon);
+            navigate(tick);
+            assertEquals(0, dragon.getYRot());
+            assertEquals((tick + 1) * 0.035, dragon.getDeltaMovement().length(), 0.001);
+        }
+    }
+
+    @Test
+    void distantPillarDoesNotDivertCruiseUntilThereAreTwoStoppingDistancesLeft() {
+        terrain(new AABB(-2, 0, -43, 2, 200, -41));
+        flight.follow(new FlightGoal(new Vec3(0, 100, -100), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND));
+        dragon.setDeltaMovement(0, 0, -0.8);
+        for (int tick = 0; tick < 2; tick++) {
+            Obstacles.detect(dragon);
+            navigate(tick);
+            assertEquals(0, dragon.getYRot());
+            assertEquals(0.8, dragon.getDeltaMovement().length(), 0.001);
+        }
+        Obstacles.detect(dragon);
+        navigate(2);
+        assertTrue(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
+        assertTrue(Math.abs(dragon.getYRot()) > 0);
+    }
+
+    @Test
+    void aLateDetourCannotPullHerOutOfABrakedArrival() {
+        var goal = new FlightGoal(new Vec3(0, 100, -1), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        dragon.setDeltaMovement(0, 0, -0.16);
+        for (int i = 0; i < 8; i++) {
+            flight.avoid(goal.destination(), new Vec3(5, 120, -5));
+            flight.tick();
+        }
+        assertNull(flight.goal());
+        assertEquals(0, dragon.getDeltaMovement().length());
+        assertTrue(goal.contains(dragon.position()));
+    }
+
+    @Test
+    void aPillarBeyondThePlannedStopDoesNotDivertTheFinalApproach() {
+        terrain(new AABB(-3, 80, -36, 3, 140, -35));
+        var goal = new FlightGoal(new Vec3(0, 100, -20), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        dragon.setDeltaMovement(0, 0, -0.8);
+        for (int tick = 0; tick < 65 && flight.goal() != null; tick++) {
+            assertTrue(Obstacles.detect(dragon).isEmpty());
+            navigate(tick);
+            assertEquals(0, dragon.getYRot());
+        }
+        assertNull(flight.goal());
+        assertTrue(goal.contains(dragon.position()));
+    }
+
+    @Test
+    void anImminentImpactTakesPriorityOverAnAvailableDetour() {
+        terrain(new AABB(-2, 0, -26, 2, 200, -24));
+        flight.follow(new FlightGoal(new Vec3(0, 100, -100), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND));
+        dragon.setDeltaMovement(0, 0, -0.8);
+        Obstacles.detect(dragon);
+        navigate(1);
+        assertEquals(0, dragon.getYRot());
+        assertEquals(-0.78, dragon.getDeltaMovement().z, 0.0001);
+        assertEquals(0, dragon.getDeltaMovement().x, 0.0001);
+    }
+
+    @Test
+    void dangerousMomentumOverridesADifferentObstructionOnThePlannedRoute() {
+        terrain(new AABB(-2, 0, -13, 2, 200, -12), new AABB(40, 0, -2, 41, 200, 2));
+        flight.follow(new FlightGoal(new Vec3(100, 100, 0), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND));
+        dragon.setDeltaMovement(0, 0, -0.8);
+        assertEquals(-13, Obstacles.detect(dragon).getFirst().getZ());
+        navigate(1);
+        assertEquals(-0.78, dragon.getDeltaMovement().z, 0.0001);
+    }
+
+    @Test
+    void suddenObstacleCanStillCauseADamagingCrashAfterBraking() {
+        terrain(new AABB(-5, 80, -12, 5, 140, -11));
+        flight.follow(new FlightGoal(new Vec3(0, 100, -100), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND));
+        dragon.setDeltaMovement(0, 0, -0.8);
+        for (int tick = 0; tick < 4; tick++) {
+            Obstacles.detect(dragon);
+            navigate(tick);
+        }
+        assertEquals(-3, dragon.getZ(), 0.001);
+        assertEquals(4.2, dragon.damage, 0.001);
+        assertTrue(flight.isStunned());
+        assertNull(flight.goal());
+    }
+
+    @Test
+    void highSpeedCollisionPredictionExtendsBeyondThePlanningHorizon() {
+        terrain(new AABB(-3, 80, -130, 3, 140, -129));
+        flight.follow(new FlightGoal(new Vec3(0, 100, -300), Arrival.FLY_THROUGH, 48, 2, Clearance.COMMAND));
+        dragon.setDeltaMovement(0, 0, -2.4);
+        assertFalse(Obstacles.detect(dragon).isEmpty());
+        navigate(1);
+        assertEquals(-2.38, dragon.getDeltaMovement().z, 0.0001);
+    }
+
+    @Test
+    void localSteeringAndBrakingLeaveTheSearchRunningUntilTheOwnerCancels() {
+        terrain(new AABB(-3, 0, -44, 3, 200, -40));
+        var original = new FlightGoal(new Vec3(0, 100, -85), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
+        flight.follow(original);
+        dragon.setDeltaMovement(0, 0, -0.8);
+        Obstacles.detect(dragon);
+        navigate(1);
+        assertTrue(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
+        assertTrue(flight.planner().searching());
+        flight.reportBlockedRoute();
+        assertTrue(flight.planner().searching());
+        flight.clearAvoidance();
+        assertTrue(flight.planner().searching());
+        flight.cancel(original);
+        assertFalse(flight.planner().searching());
+        assertFalse(flight.planner().hasRoute());
+    }
+
+    @Test
+    void pendingSearchCarriesTheLastSafeVelocityUntilBrakingDistance() {
+        AABB wall = new AABB(-150, 0, -35, 150, 320, -34);
+        terrain(wall);
+        var goal = new FlightGoal(new Vec3(0, 100, -70), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        Vec3 motion = new Vec3(0.1, 0.05, -0.8);
+        dragon.setDeltaMovement(motion);
+        boolean braked = false;
+        for (int tick = 0; tick < 50; tick++) {
+            Vec3 before = dragon.getDeltaMovement();
+            boolean mustBrake = FlightClearance.obstructed(dragon, FlightStep.brakingPath(before));
+            Obstacles.detect(dragon);
+            navigate(tick);
+            assertFalse(flight.routeBlocked(goal));
+            assertTrue(dragon.getBrain().hasMemoryValue(Obstacles.OBSTRUCTION));
+            assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
+            if (!braked && !mustBrake) {
+                assertEquals(motion, dragon.getDeltaMovement(), "Slowed in clear air on tick " + tick);
+            } else {
+                braked = true;
+                assertTrue(dragon.getDeltaMovement().length() <= before.length());
+            }
+            assertFalse(wall.intersects(dragon.getBoundingBox()));
+        }
+        assertTrue(braked);
+        assertEquals(0, dragon.getDeltaMovement().z, 0.001);
+        assertTrue(dragon.getDeltaMovement().length() < 0.02);
+        assertFalse(flight.isStunned());
+        assertTrue(dragon.getZ() < -24);
+        terrain();
+        Obstacles.detect(dragon);
+        navigate(51);
+        assertTrue(dragon.getDeltaMovement().length() > 0);
+    }
+
+    @Test
+    void routesOutOfADeadEndBeforeReturningToTheOriginalGoal() {
+        AABB[] cave = {
+            new AABB(-100, 80, -120, 100, 98, 80), new AABB(-100, 110, -120, 100, 130, 80),
+            new AABB(-16, 98, -26, 16, 110, -22), new AABB(-16, 98, -22, -12, 110, 12),
+            new AABB(12, 98, -22, 16, 110, 12)
+        };
+        terrain(cave);
+        var original = new FlightGoal(new Vec3(0, 100, -60), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(original);
+        boolean turnedAway = false;
+        for (int i = 0; i < 600 && flight.goal() != null; i++) {
+            Obstacles.detect(dragon);
+            navigate(i);
+            if (dragon.getBrain().hasMemoryValue(Obstacles.DETOUR)) {
+                assertSame(original, flight.goal());
+                turnedAway |= dragon.getZ() >= 19;
+            }
+            for (AABB rock : cave) {
+                assertFalse(rock.intersects(dragon.getBoundingBox()), "Clipped rock at " + dragon.position());
+            }
+        }
+        assertTrue(turnedAway, "Never left the dead end: " + dragon.position());
+        assertNull(flight.goal(), "Stuck at " + dragon.position() + " heading " + dragon.getYRot());
+        assertTrue(original.contains(dragon.position()));
+        assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
+        assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.OBSTRUCTION));
+    }
+
+    @Test
+    void blockedFlyToReachesTheClosestFaceInsteadOfRejectingTheFlight() {
+        AABB rock = new AABB(-1, 100, -61, 1, 103, -59);
+        terrain(rock);
+        var original = new FlightGoal(new Vec3(0, 100, -60), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(original);
+        for (int i = 0; i < 400 && flight.goal() != null; i++) {
+            assertSame(original, flight.goal());
+            Obstacles.detect(dragon);
+            navigate(i);
+            assertFalse(rock.intersects(dragon.getBoundingBox()));
+        }
+        assertNull(flight.goal(), "Stuck at " + dragon.position());
+        assertEquals(0, dragon.getDeltaMovement().length());
+        assertEquals(3, dragon.position().distanceTo(original.destination()), 0.15);
+        assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
+        assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.OBSTRUCTION));
+    }
+
+    @Test
+    void fractionalOverlapAtTheEdgeOfTheBodyDoesNotForceAnotherTurn() {
+        AABB rock = new AABB(-152, 67, -291, -151, 68, -290);
+        terrain(rock);
+        var goal = new FlightGoal(new Vec3(-145.81, 67.793, -282.872), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        dragon.setPos(-150.2, 70, -282.5);
+        dragon.setYRot(90);
+        dragon.setDeltaMovement(0.5, -0.3, 0);
+        flight.follow(goal);
+        for (int i = 0; i < 40 && flight.goal() != null; i++) {
+            Obstacles.detect(dragon);
+            navigate(i);
+            assertFalse(rock.intersects(dragon.getBoundingBox()));
+            assertEquals(90, dragon.getYRot(), 0.01);
+        }
+        assertNull(flight.goal());
+        assertTrue(dragon.position().distanceTo(new Vec3(-145.81, 68, -282.872)) < 0.11);
+        assertEquals(0, dragon.getDeltaMovement().length());
+    }
+
+    @Test
+    void clearingTheDestinationDuringApproachRestoresTheExactGoal() {
+        terrain(new AABB(-1, 100, -41, 1, 103, -39));
+        var original = new FlightGoal(new Vec3(0, 100, -40), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(original);
+        for (int tick = 0; tick < 200 && flight.goal() != null; tick++) {
+            if (tick == 15) {
+                terrain();
+            }
+            Obstacles.detect(dragon);
+            navigate(tick);
+        }
+        assertNull(flight.goal());
+        assertTrue(original.contains(dragon.position()));
+    }
+
+    @Test
+    void fliesAsFarAsPossibleInsideASealedTunnel() {
+        terrain(new AABB(-30, 80, -40, 30, 130, -20), new AABB(-30, 80, 20, 30, 130, 40),
+            new AABB(-30, 80, -20, -10, 130, 20), new AABB(10, 80, -20, 30, 130, 20),
+            new AABB(-30, 80, -20, 30, 99, 20), new AABB(-30, 109, -20, 30, 130, 20));
+        var original = new FlightGoal(new Vec3(0, 100, -60), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(original);
+        for (int i = 0; i < 100 && flight.goal() != null; i++) {
+            Obstacles.detect(dragon);
+            navigate(i);
+            assertTrue(dragon.getBoundingBox().minZ >= -20);
+        }
+        assertNull(flight.goal());
+        assertEquals(-12, dragon.getZ(), 0.15);
+        assertEquals(0, dragon.getDeltaMovement().length());
+    }
+
+    @Test
+    void climbsOverAMountainInsteadOfRoutingToABuriedLookAheadPoint() {
+        AABB ridge = new AABB(-160, 0, -140, 160, 130, -80);
+        terrain(ridge);
+        var goal = new FlightGoal(new Vec3(0, 100, -204), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        double peak = 100;
+        for (int tick = 0; tick < 420 && flight.goal() != null; tick++) {
+            Obstacles.detect(dragon);
+            navigate(tick);
+            assertFalse(ridge.intersects(dragon.getBoundingBox()));
+            assertFalse(flight.routeBlocked(goal), "Blocked at " + dragon.position());
+            peak = Math.max(peak, dragon.getY());
+        }
+        assertTrue(peak > ridge.maxY);
+        assertNull(flight.goal(), "Did not descend into the basin: " + dragon.position());
+        assertTrue(goal.contains(dragon.position()));
+    }
+
+    @Test
+    void ducksBelowAnOverhangWhenBothSidesAreBlocked() {
+        terrain(new AABB(-100, 100, -44, 100, 190, -40));
+        Vec3 waypoint = firstCorrection();
+        assertTrue(waypoint.y < 92);
+        assertEquals(0, waypoint.x, 0.001);
+    }
+
+    @Test
+    void passesEitherSideWhenTheVerticalRouteIsClosed() {
+        terrain(new AABB(-100, 0, -44, 2, 200, -40));
+        assertTrue(firstCorrection().x > 10);
+        terrain(new AABB(-2, 0, -44, 100, 200, -40));
+        assertTrue(firstCorrection().x < -10);
+    }
+
+    private Vec3 firstCorrection() {
+        var goal = new FlightGoal(new Vec3(0, 100, -200), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        var obstacle = Obstacles.detect(dragon).getFirst();
+        FlightPath path = new FlightPath(dragon);
+        var avoidance = new LocalAvoidance(path, dragon.position(), goal.destination());
+        Vec3 waypoint = avoidance.correction(obstacle);
+        assertTrue(path.clear(dragon.position(), waypoint));
+        return waypoint;
+    }
+
+    @Test
+    void climbsOverAWallWithNoHorizontalRouteAndFliesThroughTheGoal() {
+        AABB wall = new AABB(-150, 0, -44, 150, 106, -40);
+        terrain(wall);
+        var goal = new FlightGoal(new Vec3(0, 100, -85), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        boolean climbed = false;
+        for (int i = 0; i < 350 && flight.goal() != null; i++) {
+            Obstacles.detect(dragon);
+            navigate(i);
+            assertFalse(wall.intersects(dragon.getBoundingBox()));
+            climbed |= dragon.getY() >= wall.maxY;
+        }
+        assertTrue(climbed, "Stuck below wall at " + dragon.position());
+        assertNull(flight.goal(), "Missed the original waypoint at " + dragon.position());
+        assertTrue(dragon.getDeltaMovement().length() > 0);
+    }
+
+    @Test
+    void fliesAroundAPillarWithoutStoppingAtTheDetour() {
+        AABB pillar = new AABB(-3, 0, -44, 3, 200, -40);
+        terrain(pillar);
+        var goal = new FlightGoal(new Vec3(0, 100, -85), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        dragon.setDeltaMovement(0, 0, -0.8);
+        boolean steered = false;
+        for (int i = 0; i < 350 && flight.goal() != null; i++) {
+            Obstacles.detect(dragon);
+            navigate(i);
+            assertFalse(pillar.intersects(dragon.getBoundingBox()));
+            steered |= Math.abs(dragon.getX()) >= 11;
+        }
+        assertTrue(steered, "Stuck in front of pillar at " + dragon.position());
+        assertNull(flight.goal(), "Stuck at " + dragon.position());
+        assertTrue(goal.contains(dragon.position()));
+    }
+
+    @Test
+    void chargeBrakesInsteadOfDetouringAndClearsTheReportWhenRockDisappears() {
+        terrain(new AABB(-2, 90, -30, 2, 120, -28));
+        var charge = new FlightGoal(new Vec3(0, 100, -60), Arrival.FLY_THROUGH, 32, 2, Clearance.CHARGE);
+        flight.follow(charge);
+        dragon.setDeltaMovement(0, 0, -1);
+        Obstacles.detect(dragon);
+        navigate(1);
+        assertTrue(flight.routeBlocked(charge));
+        assertTrue(dragon.getBrain().hasMemoryValue(Obstacles.OBSTRUCTION));
+        assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
+        assertTrue(dragon.getDeltaMovement().length() < 1);
+        terrain();
+        Obstacles.detect(dragon);
+        navigate(2);
+        assertFalse(flight.routeBlocked(charge));
+        assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.OBSTRUCTION));
+    }
+
+    @Test
+    void sealedPassageReportsFailureOnlyToItsOwnerAndLeavesNoDetour() {
+        terrain(new AABB(-30, 80, -40, 30, 130, -20), new AABB(-30, 80, 20, 30, 130, 40),
+            new AABB(-30, 80, -20, -10, 130, 20), new AABB(10, 80, -20, 30, 130, 20),
+            new AABB(-30, 80, -20, 30, 99, 20), new AABB(-30, 109, -20, 30, 130, 20));
+        var goal = new FlightGoal(new Vec3(0, 100, -60), Arrival.FLY_THROUGH, 16, 2, Clearance.NORMAL);
+        flight.follow(goal);
+        dragon.setDeltaMovement(0, 0, -0.5);
+        Obstacles.detect(dragon);
+        navigate(1);
+        assertTrue(flight.routeBlocked(goal));
+        assertSame(goal, flight.goal());
+        assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
+        assertTrue(dragon.getDeltaMovement().length() < 0.5);
+        flight.follow(new FlightGoal(new Vec3(0, 100, 1), Arrival.FLY_TO, 16, 2, Clearance.NORMAL));
+        assertFalse(flight.routeBlocked(goal));
+    }
+
+    @Test
+    void sensorChecksMomentumEvenWhenTheDestinationIsClear() {
+        terrain(new AABB(-1, 100, -11, 1, 104, -10));
+        flight.follow(new FlightGoal(new Vec3(60, 100, 0), Arrival.FLY_THROUGH, 16, 2, Clearance.NORMAL));
+        dragon.setDeltaMovement(0, 0, -0.8);
+        assertFalse(Obstacles.detect(dragon).isEmpty());
+        dragon.setDeltaMovement(0.8, 0, 0);
+        assertTrue(Obstacles.detect(dragon).isEmpty());
+    }
+
     @Test
     void checksProtrudingPartsEvenWhenTheBodyFits() {
         terrain(new AABB(-10, 97, -15, 10, 99, -10));
@@ -266,6 +674,8 @@ class FlightControlTest {
         var tail = dragon.getParts()[DragonHitbox.TAIL_TIP.ordinal()];
         tail.setPos(0, 98, 4);
         assertTrue(FlightClearance.obstructed(dragon, travel));
+        flight.follow(new FlightGoal(dragon.position().add(travel), Arrival.FLY_THROUGH, 16, 2, Clearance.NORMAL));
+        assertFalse(Obstacles.detect(dragon).isEmpty());
     }
 
     @Test
@@ -274,6 +684,36 @@ class FlightControlTest {
         assertFalse(FlightClearance.obstructed(dragon, new Vec3(15, 0, -15)));
         assertTrue(FlightClearance.obstructed(dragon, new Vec3(0, 0, -40)));
         assertTrue(FlightClearance.obstructed(dragon, new Vec3(40, 0, 0)));
+    }
+
+    @Test
+    void backsOffAndPivotsWhenANewGoalIsBehindHerAtACliff() {
+        terrain(new AABB(-50, 50, -30, 50, 160, -8.01));
+        FlightGoal goal = new FlightGoal(new Vec3(0, 100, 35), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        flight.tick();
+        assertTrue(dragon.getZ() > 0);
+        assertTrue(Math.abs(dragon.getYRot()) > 0 && Math.abs(dragon.getYRot()) < 10);
+        for (int i = 0; i < 160 && flight.goal() != null; i++) {
+            flight.tick();
+            assertTrue(dragon.getBoundingBox().minZ >= -8.01);
+        }
+        assertNull(flight.goal());
+        assertTrue(goal.contains(dragon.position()));
+    }
+
+    @Test
+    void pivotsWithoutReversingWhenThereIsNoRearClearance() {
+        terrain(new AABB(-50, 50, -30, 50, 160, -8.01), new AABB(-50, 50, 8, 50, 160, 30));
+        FlightGoal goal = new FlightGoal(new Vec3(35, 100, 0), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        for (int i = 0; i < 120 && flight.goal() != null; i++) {
+            flight.tick();
+            assertTrue(dragon.getBoundingBox().minZ >= -8.01);
+            assertTrue(dragon.getBoundingBox().maxZ <= 8.000001);
+        }
+        assertNull(flight.goal());
+        assertTrue(goal.contains(dragon.position()));
     }
 
     @Test

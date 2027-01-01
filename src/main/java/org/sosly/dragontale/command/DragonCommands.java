@@ -9,12 +9,15 @@ import java.util.function.Predicate;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
 import org.sosly.dragontale.DragonTale;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.ai.behavior.AvoidObstacles;
 import org.sosly.dragontale.entity.ai.behavior.Fly;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
+import org.sosly.dragontale.entity.ai.sensing.Obstacles;
 import org.sosly.dragontale.entity.animation.DragonStance;
 
 public final class DragonCommands {
@@ -28,6 +31,11 @@ public final class DragonCommands {
         for (DragonStance stance : DragonStance.values()) {
             brain.pose(stance.commandName(), stance);
         }
+        brain.sensor("obstacles", Obstacles.TYPE);
+        brain.memory.register("obstruction", Obstacles.OBSTRUCTION, BlockPosArgument.blockPos(), BlockPosArgument::getBlockPos);
+        brain.memory.register("detour", Obstacles.DETOUR, Vec3Argument.vec3(), Vec3Argument::getVec3);
+        brain.behaviors.then(Commands.literal("avoid_obstacles")
+            .executes(BehaviorCommand.start(AvoidObstacles.class, BehaviorCommand::requireFlightPath)));
         flight(brain, "fly_to", Arrival.FLY_TO);
         flight(brain, "fly_through", Arrival.FLY_THROUGH);
         register(dispatcher, brain);

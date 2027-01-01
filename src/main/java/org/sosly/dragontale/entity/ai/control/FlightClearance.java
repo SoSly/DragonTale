@@ -30,7 +30,7 @@ record FlightClearance(double floor, double ceiling, Vec3 sideways) {
         if (goal == null) {
             return space;
         }
-        if (goal.clearance() == Clearance.LOW) {
+        if (goal.clearance() == Clearance.LOW || goal.clearance() == Clearance.CHARGE) {
             return new FlightClearance(Double.NEGATIVE_INFINITY, space.ceiling, sideways);
         }
         if (goal.clearance() == Clearance.COMMAND && distance <= Math.max(APPROACH, ahead + PREFERRED)) {
@@ -73,7 +73,7 @@ record FlightClearance(double floor, double ceiling, Vec3 sideways) {
         return bounds;
     }
 
-    private static boolean nearby(BaseDragon dragon, DragonPart part) {
+    static boolean nearby(BaseDragon dragon, DragonPart part) {
         // Before the first pose or immediately after a teleport, parts can still be at their old positions.
         return part.position().distanceToSqr(dragon.position()) < Mth.square(dragon.getBbWidth());
     }
@@ -104,35 +104,6 @@ record FlightClearance(double floor, double ceiling, Vec3 sideways) {
     }
 
     static boolean obstructed(BaseDragon dragon, Vec3 travel) {
-        AABB body = dragon.getBoundingBox();
-        if (obstructed(dragon, body, travel)) {
-            return true;
-        }
-        for (DragonPart part : dragon.getParts()) {
-            AABB bounds = part.getBoundingBox();
-            if (!nearby(dragon, part) || body.intersect(bounds).equals(bounds)) {
-                continue;
-            }
-            if (obstructed(dragon, bounds, travel)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean obstructed(BaseDragon dragon, AABB bounds, Vec3 travel) {
-        // Sweep the center against expanded shapes, not the empty corners of a diagonal sweep's bounding box.
-        AABB box = bounds.deflate(1.0E-6);
-        Vec3 center = box.getCenter();
-        Vec3 end = center.add(travel);
-        for (var shape : dragon.level().getBlockCollisions(dragon, box.expandTowards(travel))) {
-            for (AABB block : shape.toAabbs()) {
-                AABB obstacle = block.inflate(box.getXsize() / 2, box.getYsize() / 2, box.getZsize() / 2);
-                if (obstacle.clip(center, end).isPresent()) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return !new FlightPath(dragon).clear(dragon.position(), dragon.position().add(travel));
     }
 }
