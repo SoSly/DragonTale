@@ -109,6 +109,93 @@ class FlightStepTest {
     }
 
     @Test
+    void verticalDiveBuildsFromCruiseToTerminalSpeedInSixSeconds() {
+        Vec3 velocity = new Vec3(0, -0.8, 0);
+        for (int tick = 1; tick <= 160; tick++) {
+            velocity = straightFlight(velocity, -90);
+            assertEquals(Math.min(64, 16 + tick * 0.4), velocity.length() * 20, 0.001);
+        }
+        assertEquals(256, FlightStep.brakingPath(velocity).length(), 0.001);
+        assertEquals(3.18, FlightStep.brake(velocity, 0).velocity().length(), 0.001);
+    }
+
+    @Test
+    void diveAccelerationAndSustainedClimbSpeedFollowTheSineOfTheAngle() {
+        Vec3 dive = new Vec3(0, -0.4, -Math.sqrt(0.48));
+        Vec3 climb = new Vec3(0, 0.4, -Math.sqrt(0.48));
+        Vec3 vertical = new Vec3(0, 0.8, 0);
+        for (int tick = 1; tick <= 100; tick++) {
+            dive = straightFlight(dive, -30);
+            climb = straightFlight(climb, 30);
+            vertical = straightFlight(vertical, 90);
+            assertEquals(16 + tick * 0.2, dive.length() * 20, 0.001);
+            assertTrue(vertical.y >= 0.4 - 1.0E-6);
+        }
+        assertEquals(12, climb.length() * 20, 0.001);
+        assertEquals(8, vertical.y * 20, 0.001);
+    }
+
+    @Test
+    void diveMomentumSurvivesPulloutAndBleedsFasterOnAClimb() {
+        Vec3 motion = new Vec3(0, -1.2, -1.6);
+        for (int tick = 0; tick < 60; tick++) {
+            motion = straightFlight(motion, 0);
+        }
+        assertEquals(0, motion.y, 0.001);
+        assertTrue(motion.horizontalDistance() > 0.8);
+        Vec3 climbing = motion;
+        for (int tick = 0; tick < 40; tick++) {
+            climbing = straightFlight(climbing, 60);
+            motion = straightFlight(motion, 0);
+        }
+        assertTrue(climbing.y > 0);
+        assertTrue(climbing.length() < motion.length());
+        assertTrue(motion.length() < 2);
+        for (int tick = 0; tick < 400; tick++) {
+            motion = straightFlight(motion, 0);
+        }
+        assertEquals(16, motion.length() * 20, 0.001);
+    }
+
+    private Vec3 straightFlight(Vec3 velocity, double pitch) {
+        double angle = Math.toRadians(pitch);
+        Vec3 point = new Vec3(0, Math.sin(angle), -Math.cos(angle)).scale(1000);
+        var goal = new FlightGoal(point, Arrival.FLY_THROUGH, 16, 2, Clearance.NORMAL);
+        return FlightStep.steer(Vec3.ZERO, velocity, 0, goal, OPEN_AIR).velocity();
+    }
+
+    @Test
+    void pilotSpeedOverridesRemainAvailableOutsideTheNaturalFlightEnvelope() {
+        var fast = new FlightGoal(new Vec3(0, -500, 0), Arrival.FLY_THROUGH, 80, 2, Clearance.COMMAND);
+        var slow = new FlightGoal(new Vec3(0, 500, 0), Arrival.FLY_THROUGH, 4, 2, Clearance.COMMAND);
+        assertEquals(-4, FlightStep.steer(Vec3.ZERO, new Vec3(0, -4, 0), 0, fast, OPEN_AIR).velocity().y, 0.001);
+        assertEquals(0.2, FlightStep.steer(Vec3.ZERO, new Vec3(0, 0.2, 0), 0, slow, OPEN_AIR).velocity().y, 0.001);
+    }
+
+    @Test
+    void steepFlyToBrakesIntoAHoverInsteadOfAcceleratingThroughThePoint() {
+        var goal = new FlightGoal(new Vec3(0, -300, 0), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        Vec3 position = Vec3.ZERO;
+        Vec3 velocity = new Vec3(0, -0.8, 0);
+        boolean braking = false;
+        for (int i = 0; i < 300; i++) {
+            FlightStep step = FlightStep.steer(position, velocity, 0, goal, OPEN_AIR);
+            braking |= step.stance() == DragonStance.BACKWING;
+            if (braking) {
+                assertTrue(step.velocity().length() <= velocity.length());
+            }
+            velocity = step.velocity();
+            position = position.add(velocity);
+            if (velocity.lengthSqr() == 0) {
+                break;
+            }
+        }
+        assertTrue(braking);
+        assertEquals(0, velocity.length());
+        assertTrue(goal.contains(position));
+    }
+
+    @Test
     void cruiseBrakesAtEightBlocksPerSecondSquaredForFortyTicks() {
         Vec3 velocity = new Vec3(0, 0, -0.8);
         assertEquals(16, FlightStep.brakingPath(velocity).length(), 0.001);

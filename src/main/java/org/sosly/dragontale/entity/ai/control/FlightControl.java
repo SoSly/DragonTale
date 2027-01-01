@@ -220,8 +220,7 @@ public final class FlightControl {
         if (route == RouteState.BLOCKED || new FlightPath(dragon).mustBrake()) {
             return brakeForObstacle();
         }
-        // Finish braking inside the arrival area rather than dodging a block beyond the stop.
-        if (approach == null && goal != null && goal.arrival() == Arrival.FLY_TO && goal.contains(dragon.position())) {
+        if (brakingForArrival(velocity)) {
             return FlightStep.brake(velocity, yaw);
         }
         if (route == RouteState.SEARCHING) {
@@ -242,6 +241,17 @@ public final class FlightControl {
         }
         hovering = 0;
         return followCourse(velocity, yaw);
+    }
+
+    private boolean brakingForArrival(Vec3 velocity) {
+        if (goal == null || goal.arrival() != Arrival.FLY_TO || approach != null) {
+            return false;
+        }
+        if (goal.contains(dragon.position())) {
+            return true;
+        }
+        boolean diverted = course != goal || route == RouteState.SEARCHING;
+        return diverted && FlightStep.needsArrivalBrake(dragon.position(), velocity, goal);
     }
 
     public boolean needsDepartureHeading(Vec3 waypoint) {

@@ -17,7 +17,12 @@ public final class Fly extends PoseAnimation {
     }
 
     static Wing wing(float beat) {
+        return wing(beat, 0);
+    }
+
+    static Wing wing(float beat, float climb) {
+        float amplitude = 0.82F + 0.24F * climb;
         return new Wing(0.12F - 0.2F * Mth.cos(beat), -0.25F,
-            -0.13F - 0.82F * Mth.sin(beat), 0.36F + 0.73F * Mth.sin(beat + 2), 1);
+            -0.13F - amplitude * Mth.sin(beat), 0.36F + 0.73F * Mth.sin(beat + 2), 1);
     }
 }

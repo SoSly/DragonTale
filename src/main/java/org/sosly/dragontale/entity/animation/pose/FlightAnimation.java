@@ -42,11 +42,12 @@ public final class FlightAnimation {
 
     private DragonFrame travel(DragonAnimation history, long time) {
         float angle = history.slope(0);
-        updateStroke(angle, time);
+        float climb = Math.max(0, Mth.sin(angle));
+        updateStroke(angle, climb, time);
         float ticks = Math.floorMod(time, 12000);
         float pitch = bodyPitch(history, 3);
         float tuck = Mth.clamp((-angle - DIVE) / (Mth.HALF_PI - DIVE), 0, 1);
-        Wing wing = Glide.wing(ticks).lerp(Fly.wing(beat), effort).lerp(TUCK, tuck);
+        Wing wing = Glide.wing(ticks).lerp(Fly.wing(beat, climb), effort).lerp(TUCK, tuck);
         float height = Mth.lerp(effort, 40, PoseAnimation.flightHeight(beat));
         float lead = bend(history, 0);
         float nod = Mth.clamp(pitch - angle, -0.4F, 0.4F);
@@ -57,13 +58,15 @@ public final class FlightAnimation {
         return new DragonFrame(height, pitch, 0, false, wing, PoseAnimation.TUCKED_FRONT, PoseAnimation.TUCKED_HIND, neck, tail);
     }
 
-    private void updateStroke(float angle, long time) {
+    private void updateStroke(float angle, float climb, long time) {
         int cycle = Math.floorMod(time, LEVEL_INTERVAL);
         boolean stroke = angle > LEVEL || angle >= -LEVEL && cycle < STROKE;
-        effort = Mth.approach(effort, stroke ? 1 : 0, 0.25F);
-        if (stroke) {
+        if (stroke && effort == 0) {
             beat = Mth.TWO_PI * (cycle % STROKE) / STROKE;
+        } else if (stroke) {
+            beat = (beat + Mth.TWO_PI * (1 + 0.5F * climb) / STROKE) % Mth.TWO_PI;
         }
+        effort = Mth.approach(effort, stroke ? 1 : 0, 0.25F);
     }
 
     private static float bodyPitch(DragonAnimation history, int age) {

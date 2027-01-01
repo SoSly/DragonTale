@@ -29,9 +29,25 @@ class FlightAnimationTest {
 
     @Test
     void climbingBeatsContinuouslyAndLevelFlightSpacesOutTheStrokes() {
-        assertEquals(4, strokes(30));
+        assertEquals(5, strokes(30));
+        assertEquals(6, strokes(90));
         assertEquals(1, strokes(0));
         assertEquals(0, strokes(-5));
+    }
+
+    @Test
+    void steeperClimbsUseStrongerDownstrokes() {
+        float shallow = strongestStroke(10);
+        float vertical = strongestStroke(90);
+        assertTrue(vertical > shallow + 0.1F);
+    }
+
+    private float strongestStroke(float degrees) {
+        float peak = 0;
+        for (int i = 0; i < 60; i++) {
+            peak = Math.max(peak, fly(degrees).wing().roll());
+        }
+        return peak;
     }
 
     private int strokes(float degrees) {

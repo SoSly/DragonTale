@@ -124,7 +124,8 @@ class FlightControlTest {
         }
         assertNull(flight.goal());
         assertTrue(dragon.getY() > 117);
-        assertEquals(1.6, dragon.getDeltaMovement().length(), 0.001);
+        double slope = 20 / Math.hypot(80, 20);
+        assertEquals(32 - (32 - 8) * slope, dragon.getDeltaMovement().length() * 20, 0.001);
     }
 
     @Test
@@ -302,6 +303,20 @@ class FlightControlTest {
         navigate(2);
         assertTrue(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
         assertTrue(Math.abs(dragon.getYRot()) > 0);
+    }
+
+    @Test
+    void divingDetourStillBrakesForTheOriginalHoverPoint() {
+        var goal = new FlightGoal(new Vec3(0, 64, 0), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        flight.follow(goal);
+        dragon.setDeltaMovement(0, -1.2, 0);
+        for (int tick = 0; tick < 70 && flight.goal() != null; tick++) {
+            flight.avoid(goal.destination(), new Vec3(0, 40, 0));
+            flight.tick();
+        }
+        assertNull(flight.goal());
+        assertTrue(goal.contains(dragon.position()));
+        assertEquals(Vec3.ZERO, dragon.getDeltaMovement());
     }
 
     @Test

@@ -10,6 +10,10 @@ import org.sosly.dragontale.entity.animation.DragonStance;
 record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
     private static final double ACCELERATION = 0.035;
     private static final double BRAKING = 8.0 / (20 * 20);
+    private static final double GRAVITY = 8.0 / (20 * 20);
+    private static final double LEVEL_DRAG = 2.0 / (20 * 20);
+    private static final double TERMINAL_SPEED = 64.0 / 20;
+    private static final double CLIMB_SPEED = 8.0 / 20;
     static final double MIN_RADIUS = 8;
     private static final double CRUISE_RADIUS = 17;
     private static final double LATERAL_ACCELERATION = Mth.square(BaseDragon.DEFAULT_CRUISE_SPEED / 20) / CRUISE_RADIUS;
@@ -29,8 +33,9 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
         Vec3 course = offset.add(space.sideways().scale(influence * distance / STEERING_DISTANCE));
         double desired = headingChange(yaw, course);
         double alignment = forward(yaw).dot(offset.multiply(1, 0, 1).normalize());
-        double speed = approachSpeed(goal, offset, alignment);
-        boolean braking = goal.arrival() == Arrival.FLY_TO && alignment >= 0 && speed < velocity.length() - 1.0E-6;
+        double travel = travelSpeed(velocity, goal.speed() / 20);
+        double speed = approachSpeed(goal, offset, alignment, travel);
+        boolean braking = goal.arrival() == Arrival.FLY_TO && alignment >= 0 && speed < travel - 1.0E-6 && speed < velocity.length();
         Vec3 direction = offset.normalize().scale(speed);
         double vertical = verticalSpeed(direction.y, position.y, space, speed);
         double horizontal = Math.min(direction.horizontalDistance(), Math.sqrt(Math.max(0, speed * speed - vertical * vertical)));
@@ -38,8 +43,23 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
         return turn(next, yaw, desired, velocity, braking ? DragonStance.BACKWING : DragonStance.FLY);
     }
 
-    private static double approachSpeed(FlightGoal goal, Vec3 offset, double alignment) {
-        double speed = goal.speed() / 20;
+    private static double travelSpeed(Vec3 velocity, double cruise) {
+        double speed = velocity.length();
+        if (speed == 0) {
+            return cruise;
+        }
+        double slope = velocity.y / speed;
+        if (slope < 0) {
+            double terminal = Mth.lerp(-slope, cruise, Math.max(cruise, TERMINAL_SPEED));
+            double gained = Math.min(terminal, speed - slope * GRAVITY);
+            return Math.max(cruise, Math.max(gained, speed - LEVEL_DRAG));
+        }
+        double sustained = Mth.lerp(slope, cruise, Math.min(cruise, CLIMB_SPEED));
+        double loss = Mth.lerp(slope, LEVEL_DRAG, GRAVITY);
+        return Math.max(sustained, speed - loss);
+    }
+
+    private static double approachSpeed(FlightGoal goal, Vec3 offset, double alignment, double speed) {
         if (alignment < 0.99 && offset.horizontalDistance() > goal.tolerance()) {
             double radius = Math.max(MIN_RADIUS, offset.horizontalDistance() / 3);
             speed = Math.min(speed, Math.sqrt(radius * LATERAL_ACCELERATION));
@@ -89,10 +109,21 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
     }
 
     static FlightStep glide(Vec3 velocity, float yaw, double cruise, double y, FlightClearance space, boolean climb) {
-        double lift = verticalSpeed(climb ? 0.4 : -GLIDE_SINK, y, space, 0.4);
+        double speed = travelSpeed(velocity, cruise / 20);
+        double lift = verticalSpeed(climb ? CLIMB_SPEED : -GLIDE_SINK, y, space, CLIMB_SPEED);
         Vec3 course = forward(yaw).scale(STEERING_DISTANCE).add(space.sideways());
-        Vec3 next = accelerate(velocity, cruise / 20, lift);
+        Vec3 next = accelerate(velocity, Math.sqrt(Math.max(0, speed * speed - lift * lift)), lift);
         return turn(next, yaw, headingChange(yaw, course), velocity, lift >= 0 ? DragonStance.FLY : DragonStance.GLIDE);
+    }
+
+    /** A fly-through detour can carry a diving dragon through the original hover point. */
+    static boolean needsArrivalBrake(Vec3 position, Vec3 velocity, FlightGoal goal) {
+        Vec3 remaining = goal.destination().subtract(position);
+        double along = remaining.dot(velocity.normalize());
+        if (along <= 0 || along > brakingPath(velocity).length() + goal.tolerance() / 2) {
+            return false;
+        }
+        return remaining.lengthSqr() - along * along <= Mth.square(goal.tolerance());
     }
 
     static Vec3 brakingPath(Vec3 velocity) {
@@ -121,14 +152,15 @@ record FlightStep(Vec3 velocity, float yaw, float bank, DragonStance stance) {
     }
 
     private static Vec3 accelerate(Vec3 velocity, double horizontal, double vertical) {
-        Vec3 current = new Vec3(velocity.horizontalDistance(), velocity.y, 0);
-        Vec3 target = new Vec3(horizontal, vertical, 0);
-        double rate = target.lengthSqr() < current.lengthSqr() - 1.0E-9 ? BRAKING : ACCELERATION;
-        Vec3 change = target.subtract(current);
-        if (change.length() <= rate) {
-            return target;
-        }
-        return current.add(change.normalize().scale(rate));
+        double speed = velocity.length();
+        double target = Math.hypot(horizontal, vertical);
+        double next = Mth.clamp(target, Math.max(0, speed - BRAKING), speed + ACCELERATION);
+        double pitch = Math.atan2(velocity.y, velocity.horizontalDistance());
+        double desired = Math.atan2(vertical, horizontal);
+        // Rotate the velocity without throwing away the speed built up during a dive.
+        double limit = ACCELERATION / Math.max(speed, ACCELERATION);
+        double angle = speed == 0 ? desired : pitch + Mth.clamp(desired - pitch, -limit, limit);
+        return new Vec3(next * Math.cos(angle), next * Math.sin(angle), 0);
     }
 
     static Vec3 forward(float yaw) {
