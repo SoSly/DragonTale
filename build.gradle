@@ -40,6 +40,13 @@ subprojects {
         inputs.properties props
         filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml']) { expand props }
     }
+    // Development runs use the main classpath directly. Strip the route tools and their entry points from both release jars.
+    tasks.named('jar') {
+        exclude 'org/sosly/dragontale/dev/**', 'org/sosly/dragontale/mixin/dev/**'
+        filesMatching(['dragontale.mixins.json', 'fabric.mod.json']) {
+            filter { line -> line.contains('"dev.') || line.contains('"org.sosly.dragontale.dev.') ? null : line }
+        }
+    }
     checkstyle {
         toolVersion = '10.26.1'
         configFile = rootProject.file('config/checkstyle/checkstyle.xml')

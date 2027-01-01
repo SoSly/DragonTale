@@ -9,8 +9,14 @@
   "icon": "${mod_logo}",
   "environment": "*",
   "entrypoints": {
-    "main": ["org.sosly.dragontale.FabricDragonTale"],
-    "client": ["org.sosly.dragontale.FabricDragonTaleClient"]
+    "main": [
+      "org.sosly.dragontale.dev.FabricRouteDebug",
+      "org.sosly.dragontale.FabricDragonTale"
+    ],
+    "client": [
+      "org.sosly.dragontale.dev.FabricRouteDebugClient",
+      "org.sosly.dragontale.FabricDragonTaleClient"
+    ]
   },
   "accessWidener": "dragontale.accesswidener",
   "mixins": ["dragontale.mixins.json", "dragontale.fabric.mixins.json"],

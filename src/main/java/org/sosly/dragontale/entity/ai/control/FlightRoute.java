@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import net.minecraft.core.BlockPos;
@@ -112,6 +113,15 @@ public final class FlightRoute {
 
     public boolean hasRoute() {
         return arrival != null || !waypoints.isEmpty();
+    }
+
+    List<Vec3> remainingWaypoints() {
+        if (arrival == null) {
+            return List.copyOf(waypoints);
+        }
+        var remaining = new ArrayDeque<>(waypoints);
+        remaining.addLast(arrival);
+        return List.copyOf(remaining);
     }
 
     public boolean finalApproach(Vec3 waypoint) {

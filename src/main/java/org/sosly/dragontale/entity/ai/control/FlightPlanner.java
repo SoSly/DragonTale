@@ -1,5 +1,6 @@
 package org.sosly.dragontale.entity.ai.control;
 
+import java.util.List;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.entity.BaseDragon;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
@@ -11,6 +12,10 @@ public final class FlightPlanner {
 
     public boolean hasRoute() {
         return route != null && route.hasRoute();
+    }
+
+    public List<Vec3> remainingWaypoints() {
+        return hasRoute() ? route.remainingWaypoints() : List.of();
     }
 
     public boolean searching() {
