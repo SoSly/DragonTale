@@ -71,6 +71,8 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
             if (getStatus() == Status.RUNNING) {
                 doStop(level, dragon, time);
             }
+            // A route that arrives after the way has cleared starts from somewhere she has already left.
+            dragon.flight().planner().releaseResult();
             return;
         }
         if (getStatus() == Status.STOPPED && !tryStart(level, dragon, time)) {

@@ -13,8 +13,13 @@ import net.minecraft.world.phys.Vec3;
 
 /** Incremental 3D A* in the loaded terrain. A route contains bends, not a replacement flight goal. */
 public final class FlightRoute {
-    private static final int STEP = 4;
+    private static final int SUBCHUNK = 16;
+    private static final int FINE_STEP = 4;
+    private static final double FINE_RANGE = 32;
     private static final int MAX_NODES = 4096;
+    /** Close to the target, a fine search is waiting if the coarse one finds nothing quickly. */
+    private static final int MAX_NEARBY_NODES = 256;
+    private static final int MAX_FINISH = 48;
     private static final int NODES_PER_TICK = 16;
     private static final Direction[] DIRECTIONS = Direction.values();
     private final Vec3 start;
@@ -30,6 +35,7 @@ public final class FlightRoute {
     private Node best;
     private Vec3 arrival;
     private int visited;
+    private int step = SUBCHUNK;
 
     private record Node(BlockPos offset, int cost, double remaining, Node parent) {
         double score() {
@@ -55,12 +61,25 @@ public final class FlightRoute {
             arrival = nearest;
             return;
         }
+        search(SUBCHUNK);
+    }
+
+    private void search(int size) {
+        step = size;
+        visited = 0;
+        best = null;
+        frontier.clear();
+        costs.clear();
         frontier.add(new Node(BlockPos.ZERO, 0, distance(start), null));
         costs.put(BlockPos.ZERO, 0);
     }
 
+    private boolean canRefine() {
+        return step == SUBCHUNK && start.distanceTo(target) < FINE_RANGE;
+    }
+
     public boolean searching() {
-        return fit != null || !frontier.isEmpty() && visited < MAX_NODES;
+        return fit != null || !frontier.isEmpty() && visited < (canRefine() ? MAX_NEARBY_NODES : MAX_NODES);
     }
 
     public void advance() {
@@ -93,21 +112,29 @@ public final class FlightRoute {
                 visit(node, point, direction);
             }
         }
+        if (best != null && !searching() && canRefine()) {
+            search(FINE_STEP);
+            return;
+        }
         if (flyTo && best != null && !searching()) {
             finishClosestApproach();
         }
     }
 
     private boolean canFinish(Vec3 point) {
-        return nearest != null && nearest.distanceToSqr(point) <= 9 * STEP * STEP && path.loaded(nearest) && path.clear(point, nearest);
+        return nearest != null && nearest.distanceTo(point) <= Math.min(MAX_FINISH, 3 * step) && path.loaded(nearest) && path.clear(point, nearest);
     }
 
     private void finishClosestApproach() {
         Vec3 closest = position(best.offset);
         boolean exhausted = frontier.isEmpty();
         finish(best);
+        if (step == SUBCHUNK && closest.distanceTo(target) < FINE_RANGE) {
+            // Fly there first. The next search starts close enough to use fine steps.
+            return;
+        }
         if ((exhausted || closest.equals(start)) && path.loaded(target)) {
-            arrival = path.approach(closest, target, STEP);
+            arrival = path.approach(closest, target, step);
         }
     }
 
@@ -129,8 +156,8 @@ public final class FlightRoute {
     }
 
     private void visit(Node node, Vec3 point, Direction direction) {
-        BlockPos offset = node.offset.relative(direction, STEP);
-        int cost = node.cost + STEP;
+        BlockPos offset = node.offset.relative(direction, step);
+        int cost = node.cost + step;
         if (cost >= costs.getOrDefault(offset, Integer.MAX_VALUE)) {
             return;
         }

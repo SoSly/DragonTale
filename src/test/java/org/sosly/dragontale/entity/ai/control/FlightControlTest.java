@@ -512,7 +512,7 @@ class FlightControlTest {
 
     @Test
     void localSteeringAndBrakingLeaveTheSearchRunningUntilTheOwnerCancels() {
-        terrain(new AABB(-3, 0, -43, 3, 200, -39));
+        terrain(new AABB(-3, 0, -43, 3, 200, -39), new AABB(-200, 0, -75, 200, 320, -70));
         var original = new FlightGoal(new Vec3(0, 100, -85), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
         flight.follow(original);
         dragon.setDeltaMovement(0, 0, -0.8);
@@ -531,7 +531,7 @@ class FlightControlTest {
 
     @Test
     void pendingSearchCarriesTheLastSafeVelocityUntilBrakingDistance() {
-        AABB wall = new AABB(-150, 0, -35, 150, 320, -34);
+        AABB wall = new AABB(-400, 0, -35, 400, 320, -34);
         terrain(wall);
         var goal = new FlightGoal(new Vec3(0, 100, -70), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
         flight.follow(goal);
@@ -916,6 +916,34 @@ class FlightControlTest {
         FlightPath path = new FlightPath(dragon);
         assertTrue(path.evasionThreat().isPresent());
         assertFalse(path.mustBrake());
+    }
+
+    private FlightRoute search(Vec3 target) {
+        var route = new FlightRoute(new FlightPath(dragon), dragon.position(), target, Arrival.FLY_TO);
+        for (int tick = 0; tick < 1000 && route.searching(); tick++) {
+            route.advance();
+        }
+        return route;
+    }
+
+    @Test
+    void crossesAMountainInSubchunkSteps() {
+        terrain(new AABB(-160, 0, -140, 160, 200, -80));
+        var route = search(new Vec3(0, 100, -204));
+        var bends = route.remainingWaypoints();
+        assertTrue(bends.stream().anyMatch(point -> point.y > 200), "No way over: " + bends);
+        for (Vec3 bend : bends) {
+            assertEquals(0, bend.x % 16, 0.001);
+            assertEquals(0, bend.z % 16, 0.001);
+        }
+    }
+
+    @Test
+    void onlyUsesFineStepsForATargetWithinThirtyTwoBlocks() {
+        // The only opening sits between subchunk steps.
+        terrain(new AABB(-2000, 0, -18, 1, 320, -16), new AABB(17, 0, -18, 2000, 320, -16));
+        assertTrue(search(new Vec3(9, 100, -30)).remainingWaypoints().stream().anyMatch(point -> point.z < -18));
+        assertTrue(search(new Vec3(9, 100, -80)).remainingWaypoints().stream().noneMatch(point -> point.z < -18));
     }
 
     @Test

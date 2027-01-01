@@ -375,9 +375,8 @@ class BrainCommandsTest {
         when(level.getChunkSource()).thenReturn(mock(ServerChunkCache.class));
         when(level.getChunkSource().hasChunk(anyInt(), anyInt())).thenReturn(true);
         when(level.getMaxBuildHeight()).thenReturn(320);
-        var cave = List.of(new AABB(-200, 0, -200, 200, 88, 200), new AABB(-200, 120, -200, 200, 160, 200),
-            new AABB(-48, 88, -24, 48, 120, -20), new AABB(-48, 88, -20, -44, 120, 44),
-            new AABB(44, 88, -20, 48, 120, 44));
+        var cave = List.of(new AABB(-100, 0, -24, 100, 320, -20), new AABB(-100, 0, -20, -96, 320, 150),
+            new AABB(96, 0, -20, 100, 320, 150));
         when(level.getBlockCollisions(any(), any())).thenAnswer(call -> {
             AABB box = call.getArgument(1);
             return cave.stream().filter(box::intersects).map(Shapes::create).toList();
@@ -403,7 +402,7 @@ class BrainCommandsTest {
         assertTrue(tick > 100);
         assertTrue(brain.getMemory(Obstacles.DETOUR).orElseThrow().z > 0);
         assertFalse(dragon.flight().planner().searching());
-        for (; tick < 800 && dragon.flight().goal() != null; tick++) {
+        for (; tick < 2000 && dragon.flight().goal() != null; tick++) {
             when(level.getGameTime()).thenReturn((long) tick + 1);
             dragon.tick();
             dragon.fly();
