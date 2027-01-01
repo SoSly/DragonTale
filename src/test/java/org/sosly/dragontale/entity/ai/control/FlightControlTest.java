@@ -95,7 +95,7 @@ class FlightControlTest {
         }
         assertNull(flight.goal());
         Vec3 stop = dragon.position();
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
         for (int i = 0; i < 3 * Backwing.CYCLE_TICKS; i++) {
             assertEquals(stop, dragon.position());
             assertEquals(0, dragon.getDeltaMovement().length());
@@ -143,7 +143,7 @@ class FlightControlTest {
 
     @Test
     void flyToAcceptsAStationaryCornerEvenWithAnActiveDetour() {
-        Vec3 corner = new Vec3(8, 108, 8);
+        Vec3 corner = new Vec3(8, 109.5, 7.5);
         flight.follow(new FlightGoal(corner, Arrival.FLY_TO, 16, 2, Clearance.COMMAND));
         flight.avoid(corner, new Vec3(0, 150, -80));
         flight.tick();
@@ -154,7 +154,7 @@ class FlightControlTest {
 
     @Test
     void flyToDescendsUntilTheBottomOfTheBoxActuallyTouches() {
-        var goal = new FlightGoal(new Vec3(0, 99, 0), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
+        var goal = new FlightGoal(new Vec3(0, 92, 0), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
         flight.follow(goal);
         flight.tick();
         assertSame(goal, flight.goal());
@@ -162,12 +162,12 @@ class FlightControlTest {
             flight.tick();
         }
         assertNull(flight.goal());
-        assertEquals(0, dragon.getBoundingBox().distanceToSqr(goal.destination()));
+        assertTrue(goal.touches(flight.arrivalBox()));
         assertEquals(Vec3.ZERO, dragon.getDeltaMovement());
     }
 
     @Test
-    void lateDetourBesideAnObstructedPointStillFinishesAtTheClosestFace() {
+    void lateDetourBesideAnObstructedPointStillFinishes() {
         terrain(new AABB(-146, 67, -284, -145, 68, -283));
         var goal = new FlightGoal(new Vec3(-145.81, 67.793, -282.872), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
         dragon.setPos(-145.14, 69.28, -282.2);
@@ -179,12 +179,12 @@ class FlightControlTest {
         }
         assertNull(flight.goal());
         assertEquals(Vec3.ZERO, dragon.getDeltaMovement());
-        assertTrue(dragon.position().distanceTo(new Vec3(-145.81, 68, -282.872)) < 0.11);
+        assertTrue(goal.touches(flight.arrivalBox()));
     }
 
     @Test
     void flyThroughAlreadyTouchingTheRearFaceDoesNotTurnOrSlowDown() {
-        var goal = new FlightGoal(new Vec3(0, 104, 8), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
+        var goal = new FlightGoal(new Vec3(0, 104, 7.5), Arrival.FLY_THROUGH, 16, 2, Clearance.COMMAND);
         dragon.setDeltaMovement(0, 0, -0.8);
         flight.follow(goal);
         flight.tick();
@@ -322,7 +322,7 @@ class FlightControlTest {
             assertTrue(dragon.getBoundingBox().maxY <= 111);
         }
         assertNull(flight.goal());
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
     }
 
     @Test
@@ -387,7 +387,7 @@ class FlightControlTest {
             flight.tick();
         }
         assertNull(flight.goal());
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
         assertEquals(Vec3.ZERO, dragon.getDeltaMovement());
     }
 
@@ -402,7 +402,7 @@ class FlightControlTest {
         }
         assertNull(flight.goal());
         assertEquals(0, dragon.getDeltaMovement().length());
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
     }
 
     @Test
@@ -421,7 +421,7 @@ class FlightControlTest {
         }
         assertNull(flight.goal());
         assertEquals(-15.6, dragon.getZ(), 0.001);
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
     }
 
     @Test
@@ -460,7 +460,7 @@ class FlightControlTest {
             assertEquals(0, dragon.getYRot());
         }
         assertNull(flight.goal());
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
     }
 
     @Test
@@ -589,13 +589,13 @@ class FlightControlTest {
         }
         assertTrue(turnedAway, "Never left the dead end: " + dragon.position());
         assertNull(flight.goal(), "Stuck at " + dragon.position() + " heading " + dragon.getYRot());
-        assertTrue(original.touches(dragon.getBoundingBox()));
+        assertTrue(original.touches(dragon.flight().arrivalBox()));
         assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
         assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.OBSTRUCTION));
     }
 
     @Test
-    void blockedFlyToReachesTheClosestFaceInsteadOfRejectingTheFlight() {
+    void blockedFlyToFinishesOnceTheGoalIsInsideTheArrivalBox() {
         AABB rock = new AABB(-1, 100, -61, 1, 103, -59);
         terrain(rock);
         var original = new FlightGoal(new Vec3(0, 100, -60), Arrival.FLY_TO, 16, 2, Clearance.COMMAND);
@@ -608,7 +608,7 @@ class FlightControlTest {
         }
         assertNull(flight.goal(), "Stuck at " + dragon.position());
         assertEquals(0, dragon.getDeltaMovement().length());
-        assertEquals(3, dragon.position().distanceTo(original.destination()), 0.15);
+        assertTrue(original.touches(flight.arrivalBox()));
         assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.DETOUR));
         assertFalse(dragon.getBrain().hasMemoryValue(Obstacles.OBSTRUCTION));
     }
@@ -629,7 +629,7 @@ class FlightControlTest {
             assertEquals(90, dragon.getYRot(), 0.01);
         }
         assertNull(flight.goal());
-        assertTrue(dragon.position().distanceTo(new Vec3(-145.81, 68, -282.872)) < 0.11);
+        assertTrue(goal.touches(flight.arrivalBox()));
         assertEquals(0, dragon.getDeltaMovement().length());
     }
 
@@ -646,7 +646,7 @@ class FlightControlTest {
             navigate(tick);
         }
         assertNull(flight.goal());
-        assertTrue(original.touches(dragon.getBoundingBox()));
+        assertTrue(original.touches(dragon.flight().arrivalBox()));
     }
 
     @Test
@@ -682,7 +682,7 @@ class FlightControlTest {
         }
         assertTrue(peak > ridge.maxY);
         assertNull(flight.goal(), "Did not descend into the basin: " + dragon.position());
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
     }
 
     @Test
@@ -783,7 +783,7 @@ class FlightControlTest {
         }
         assertTrue(steered, "Stuck in front of pillar at " + dragon.position());
         assertNull(flight.goal(), "Stuck at " + dragon.position());
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
     }
 
     @Test
@@ -904,7 +904,7 @@ class FlightControlTest {
                         "Flew at the wall, gap " + gap + ", goal x " + x + ", tick " + tick + ", at " + dragon.position());
                 }
                 assertNull(flight.goal(), "Stuck at " + dragon.position() + ", gap " + gap + ", goal x " + x);
-                assertTrue(goal.touches(dragon.getBoundingBox()));
+                assertTrue(goal.touches(dragon.flight().arrivalBox()));
             }
         }
     }
@@ -944,6 +944,20 @@ class FlightControlTest {
         terrain(new AABB(-2000, 0, -18, 1, 320, -16), new AABB(17, 0, -18, 2000, 320, -16));
         assertTrue(search(new Vec3(9, 100, -30)).remainingWaypoints().stream().anyMatch(point -> point.z < -18));
         assertTrue(search(new Vec3(9, 100, -80)).remainingWaypoints().stream().noneMatch(point -> point.z < -18));
+    }
+
+    @Test
+    void aGoalJustBelowHerInATightSpotIsReachedInsteadOfBackingAway() {
+        terrain(new AABB(-60, 60, -60, 60, 160, -7.1));
+        flight.follow(new FlightGoal(new Vec3(0, 99.98, 0.7), Arrival.FLY_TO, 16, 2, Clearance.COMMAND));
+        dragon.setDeltaMovement(0, 0, 0.02);
+        for (int tick = 0; tick < 5 && flight.goal() != null; tick++) {
+            Obstacles.detect(dragon);
+            navigate(tick);
+            assertFalse(flight.isBackwinging());
+        }
+        assertNull(flight.goal());
+        assertEquals(Vec3.ZERO, dragon.getDeltaMovement());
     }
 
     @Test
@@ -1000,7 +1014,7 @@ class FlightControlTest {
             assertTrue(dragon.getBoundingBox().minZ >= -8.01);
         }
         assertNull(flight.goal());
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
     }
 
     @Test
@@ -1014,7 +1028,7 @@ class FlightControlTest {
             assertPartsClear(new AABB(-50, 50, 8.5, 50, 160, 30));
         }
         assertNull(flight.goal());
-        assertTrue(goal.touches(dragon.getBoundingBox()));
+        assertTrue(goal.touches(dragon.flight().arrivalBox()));
     }
 
     @Test

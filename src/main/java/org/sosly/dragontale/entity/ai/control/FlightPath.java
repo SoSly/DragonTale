@@ -258,7 +258,7 @@ public final class FlightPath {
 
     public boolean canBrakeInto(FlightGoal goal) {
         Vec3 stop = FlightStep.stoppingDisplacement(dragon.getDeltaMovement());
-        return goal.touches(dragon.getBoundingBox().move(stop)) && clear(dragon.position(), dragon.position().add(stop));
+        return goal.touches(dragon.flight().arrivalBox().move(stop)) && clear(dragon.position(), dragon.position().add(stop));
     }
 
     boolean mustBrake() {

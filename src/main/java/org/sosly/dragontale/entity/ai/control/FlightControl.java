@@ -9,6 +9,7 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.sosly.dragontale.entity.BaseDragon;
+import org.sosly.dragontale.entity.DragonHitbox;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Arrival;
 import org.sosly.dragontale.entity.ai.control.FlightGoal.Clearance;
 import org.sosly.dragontale.entity.ai.sensing.Obstacles;
@@ -18,6 +19,7 @@ import org.sosly.dragontale.entity.animation.pose.Backwing;
 public final class FlightControl {
     private static final int MAX_HOVER = 3 * Backwing.CYCLE_TICKS;
     private static final int STUN_TICKS = 60;
+    private static final double ARRIVAL_SIZE = 16;
     private static final double RECOVERY_LIFT = 0.16;
     private static final float PIVOT_DEGREES = 5;
     private static final double BACKWING_SPEED = 0.2;
@@ -42,6 +44,16 @@ public final class FlightControl {
 
     public FlightControl(BaseDragon dragon) {
         this.dragon = dragon;
+    }
+
+    /** Reaching a goal uses a cube around her body, taller than the parent hitbox. */
+    public AABB arrivalBox() {
+        Vec3 center = dragon.getParts()[DragonHitbox.BODY.ordinal()].relativeBounds().getCenter();
+        return AABB.ofSize(dragon.position().add(center), ARRIVAL_SIZE, ARRIVAL_SIZE, ARRIVAL_SIZE);
+    }
+
+    public boolean atGoal() {
+        return goal != null && goal.arrival() == Arrival.FLY_TO && goal.touches(arrivalBox());
     }
 
     public FlightPlanner planner() {
@@ -198,7 +210,7 @@ public final class FlightControl {
 
     public void tick() {
         planner.advance(dragon.level().getGameTime());
-        AABB from = dragon.getBoundingBox();
+        AABB from = arrivalBox();
         course = currentCourse();
         move(nextStep());
         if (goal == null || !arrived(from)) {
@@ -212,7 +224,7 @@ public final class FlightControl {
 
     private boolean arrived(AABB from) {
         Vec3 velocity = dragon.getDeltaMovement();
-        if (goal.reached(from, dragon.getBoundingBox(), velocity)) {
+        if (goal.reached(from, arrivalBox(), velocity)) {
             return true;
         }
         return approach != null && velocity.lengthSqr() == 0 && approach.contains(dragon.position());
@@ -279,7 +291,7 @@ public final class FlightControl {
         if (route == RouteState.BLOCKED || path.mustBrake()) {
             return brakeForObstacle();
         }
-        if (goal != null && goal.arrival() == Arrival.FLY_THROUGH && goal.touches(dragon.getBoundingBox())) {
+        if (goal != null && goal.arrival() == Arrival.FLY_THROUGH && goal.touches(arrivalBox())) {
             return new FlightStep(velocity, yaw, 0, DragonStance.FLY);
         }
         if (brakingForArrival(velocity)) {
@@ -320,7 +332,7 @@ public final class FlightControl {
         if (goal == null || goal.arrival() != Arrival.FLY_TO) {
             return false;
         }
-        if (goal.touches(dragon.getBoundingBox())) {
+        if (goal.touches(arrivalBox())) {
             return true;
         }
         boolean diverted = course != goal || route == RouteState.SEARCHING;

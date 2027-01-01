@@ -98,8 +98,9 @@ public final class AvoidObstacles extends DragonBehavior<Unit> {
             }
             return;
         }
-        if (arrival() == Arrival.FLY_TO && path.canBrakeInto(owner)) {
+        if (flight.atGoal() || arrival() == Arrival.FLY_TO && path.canBrakeInto(owner)) {
             temporary = null;
+            exit = null;
             flight.brakeWhilePlanning();
             return;
         }
